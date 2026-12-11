@@ -3,34 +3,35 @@
   "diagram_type": "architecture",
   "meta": {
     "title": "Yes App - Complete System Architecture",
-    "subtitle": "Microservices, AWS Lightsail, Zero Trust Ingress, CI/CD & Observability (PLG)",
+    "subtitle": "Microservices, Self-Hosted Linux, Zero Trust Ingress, CI/CD & Observability (PLG)",
+    "output": "docs/architecture.html",
     "quality_profile": "showcase",
     "visual_preset": "blueprint",
-    "viewBox": [1200, 950],
+    "viewBox": [1220, 940],
     "views": [
       {
         "id": "ingress-flow",
         "label": "Ingress & Gateway Flow",
         "focus": ["users", "cloudflare", "caddy", "frontend_srv", "gateway"],
-        "note": "Zero Trust ingress via Cloudflare Tunnel into Caddy and Spring Cloud Gateway."
+        "note": "Zero Trust ingress via Cloudflare Tunnel into Caddy (with retry buffering) and Spring Cloud Gateway."
       },
       {
         "id": "microservices-data",
         "label": "Microservices & Database",
-        "focus": ["gateway", "auth", "training", "analytics", "redis", "postgres"],
-        "note": "Multi-service backend with isolated schemas, Redis caching, and fire-and-forget events."
+        "focus": ["gateway", "training", "analytics", "auth", "redis", "postgres"],
+        "note": "Multi-service backend with isolated schemas, Redis L2 cache & rate-limiting, and async events."
       },
       {
         "id": "observability",
-        "label": "Observability Stack (PLG)",
-        "focus": ["prometheus", "promtail", "loki", "grafana"],
-        "note": "Prometheus scrapes Actuator metrics from all services; Promtail tails Docker logs to Loki."
+        "label": "Observability & Alerting",
+        "focus": ["node_exporter", "prometheus", "promtail", "loki", "grafana", "smtp"],
+        "note": "Prometheus scrapes Actuator + Node Exporter; Promtail tails Docker logs to Loki; Grafana sends SMTP alerts."
       },
       {
-        "id": "aws-external-services",
-        "label": "AWS & External Services",
+        "id": "infra-external-services",
+        "label": "CI/CD & External Cloud",
         "focus": ["cloudflare", "s3_backup", "smtp", "github_actions", "ghcr"],
-        "note": "Cloudflare Edge, AWS S3 daily snapshots, AWS SES/SMTP, and GitHub Actions CI/CD."
+        "note": "Cloudflare Edge, AWS S3 daily snapshots, Resend transactional SMTP, and Self-Hosted Runner CD."
       }
     ]
   },
@@ -39,44 +40,45 @@
     { "id": "cloudflare", "type": "cloud", "label": "Cloudflare Edge", "sublabel": "DNS + Zero Trust Tunnel", "pos": [340, 120], "size": [140, 48], "tag": "No open ports" },
 
     { "id": "frontend_srv", "type": "frontend", "label": "Frontend (Nginx)", "sublabel": "Static PWA :80", "pos": [130, 220], "size": [140, 48] },
-    { "id": "caddy", "type": "cloud", "label": "Caddy Proxy", "sublabel": "Internal Router", "pos": [340, 220], "size": [140, 48] },
+    { "id": "caddy", "type": "cloud", "label": "Caddy Proxy", "sublabel": "Internal Router", "pos": [340, 220], "size": [140, 48], "tag": "Retry Buffer" },
 
-    { "id": "redis", "type": "database", "label": "Redis 7", "sublabel": "Rate Limit & Cache", "pos": [130, 330], "size": [140, 50], "tag": ":6379" },
-    { "id": "gateway", "type": "backend", "label": "API Gateway", "sublabel": "Spring Cloud :8080", "pos": [340, 330], "size": [140, 50], "tag": "JWT + CORS" },
+    { "id": "redis", "type": "database", "label": "Redis 7", "sublabel": "Rate Limit & L2 Cache", "pos": [130, 330], "size": [145, 50], "tag": ":6379" },
+    { "id": "gateway", "type": "backend", "label": "API Gateway", "sublabel": "Spring Cloud :8080", "pos": [340, 330], "size": [150, 50], "tag": "JWT + :8090" },
 
-    { "id": "auth", "type": "security", "label": "Auth Service", "sublabel": "Users & JWT :8081", "pos": [60, 470], "size": [140, 50], "tag": "BCrypt 12" },
-    { "id": "training", "type": "backend", "label": "Training Service", "sublabel": "Workouts :8082", "pos": [260, 470], "size": [140, 50], "tag": "Core Domain" },
-    { "id": "analytics", "type": "backend", "label": "Analytics Service", "sublabel": "Metrics :8083", "pos": [460, 470], "size": [140, 50], "tag": "Fire & Forget" },
+    { "id": "training", "type": "backend", "label": "Training Service", "sublabel": "Strength & Cardio :8082", "pos": [40, 470], "size": [140, 50], "tag": "Core Domain" },
+    { "id": "analytics", "type": "backend", "label": "Analytics Service", "sublabel": "Metrics & Trends :8083", "pos": [265, 470], "size": [140, 50], "tag": "Fire & Forget" },
+    { "id": "auth", "type": "security", "label": "Auth Service", "sublabel": "Users & JWT :8081", "pos": [465, 470], "size": [140, 50], "tag": "BCrypt + Reset" },
 
-    { "id": "postgres", "type": "database", "label": "PostgreSQL 16", "sublabel": "3 Schemas :5432", "pos": [260, 610], "size": [140, 50], "tag": "Flyway" },
+    { "id": "postgres", "type": "database", "label": "PostgreSQL 16", "sublabel": "3 Schemas :5432", "pos": [160, 610], "size": [150, 50], "tag": "Flyway" },
 
-    { "id": "prometheus", "type": "backend", "label": "Prometheus", "sublabel": "TSDB :9090 (30s scrape)", "pos": [720, 330], "size": [150, 50], "tag": "/actuator" },
-    { "id": "promtail", "type": "backend", "label": "Promtail", "sublabel": "Log Scraper (docker.sock)", "pos": [720, 470], "size": [150, 50], "tag": "All containers" },
-    { "id": "loki", "type": "database", "label": "Grafana Loki", "sublabel": "Log Store :3100", "pos": [720, 600], "size": [150, 50] },
-    { "id": "grafana", "type": "frontend", "label": "Grafana UI", "sublabel": "Dashboards :3000", "pos": [950, 470], "size": [140, 50], "tag": "Health & p95" },
+    { "id": "prometheus", "type": "backend", "label": "Prometheus", "sublabel": "TSDB :9090 (30s scrape)", "pos": [710, 330], "size": [155, 50], "tag": "/actuator" },
+    { "id": "node_exporter", "type": "backend", "label": "Node Exporter", "sublabel": "Host Metrics :9100", "pos": [975, 330], "size": [155, 50], "tag": "CPU/RAM/Disk" },
+    { "id": "promtail", "type": "backend", "label": "Promtail", "sublabel": "Log Scraper (docker.sock)", "pos": [710, 470], "size": [155, 50], "tag": "All containers" },
+    { "id": "loki", "type": "database", "label": "Grafana Loki", "sublabel": "Log Store :3100", "pos": [710, 610], "size": [155, 50] },
+    { "id": "grafana", "type": "frontend", "label": "Grafana UI", "sublabel": "Dashboards :3000", "pos": [975, 540], "size": [155, 50], "tag": "Health & Alerts" },
 
-    { "id": "github_actions", "type": "external", "label": "GitHub Actions", "sublabel": "CI: test+lint / CD: build+deploy", "pos": [950, 30], "size": [160, 50], "tag": "PR & main" },
-    { "id": "ghcr", "type": "cloud", "label": "GHCR", "sublabel": "Container Registry", "pos": [950, 160], "size": [140, 48], "tag": "ghcr.io" },
+    { "id": "github_actions", "type": "external", "label": "GitHub Actions", "sublabel": "CI: test+lint / CD: path-filter", "pos": [955, 30], "size": [175, 50], "tag": "Self-Hosted CD" },
+    { "id": "ghcr", "type": "cloud", "label": "GHCR", "sublabel": "Container Registry", "pos": [965, 145], "size": [155, 48], "tag": "ghcr.io" },
 
-    { "id": "smtp", "type": "external", "label": "Email (AWS SES)", "sublabel": "Verification SMTP", "pos": [60, 780], "size": [140, 50], "tag": "External AWS" },
-    { "id": "s3_backup", "type": "cloud", "label": "AWS S3 Bucket", "sublabel": "Encrypted Snapshots", "pos": [460, 780], "size": [150, 50], "tag": "External Cloud" }
+    { "id": "s3_backup", "type": "cloud", "label": "AWS S3 Bucket", "sublabel": "Compressed Snapshots", "pos": [160, 780], "size": [155, 50], "tag": "Daily 3AM Cron" },
+    { "id": "smtp", "type": "external", "label": "Transactional SMTP", "sublabel": "Resend (Auth & Alerts)", "pos": [710, 780], "size": [165, 50], "tag": "External SMTP" }
   ],
   "boundaries": [
     {
       "kind": "region",
-      "label": "AWS Lightsail Host (Docker Compose Network)",
-      "wraps": ["frontend_srv", "caddy", "redis", "gateway", "auth", "training", "analytics", "postgres", "prometheus", "promtail", "loki", "grafana"],
+      "label": "Self-Hosted Linux Server (Docker Compose Network)",
+      "wraps": ["frontend_srv", "caddy", "redis", "gateway", "training", "analytics", "auth", "postgres", "prometheus", "node_exporter", "promtail", "loki", "grafana"],
       "pad": 16
     },
     {
       "kind": "security-group",
-      "label": "Observability Stack (PLG)",
-      "wraps": ["prometheus", "promtail", "loki", "grafana"]
+      "label": "Observability Stack (PLG & Host Metrics)",
+      "wraps": ["prometheus", "node_exporter", "promtail", "loki", "grafana"]
     },
     {
       "kind": "security-group",
       "label": "Core Microservices (/internal/** blocked at GW)",
-      "wraps": ["auth", "training", "analytics"]
+      "wraps": ["training", "analytics", "auth"]
     }
   ],
   "connections": [
@@ -86,66 +88,68 @@
     { "id": "caddy-to-gw", "from": "caddy", "to": "gateway", "label": "/api/**", "fromSide": "bottom", "toSide": "top", "labelDy": 18 },
 
     { "id": "gw-to-redis", "from": "gateway", "to": "redis", "label": "Rate Limit", "fromSide": "left", "toSide": "right" },
-    { "id": "gw-to-auth", "from": "gateway", "to": "auth", "label": "/auth/**", "fromSide": "left", "toSide": "top" },
-    { "id": "gw-to-training", "from": "gateway", "to": "training", "label": "X-User-Id", "fromSide": "bottom", "toSide": "top", "labelDy": 18 },
-    { "id": "gw-to-analytics", "from": "gateway", "to": "analytics", "label": "Read APIs", "fromSide": "bottom", "toSide": "top", "labelAt": [500, 430] },
+    { "id": "gw-to-training", "from": "gateway", "to": "training", "label": "X-User-Id", "fromSide": "left", "toSide": "top" },
+    { "id": "gw-to-analytics", "from": "gateway", "to": "analytics", "label": "Read APIs", "fromSide": "bottom", "toSide": "top", "labelDy": 18 },
+    { "id": "gw-to-auth", "from": "gateway", "to": "auth", "label": "/auth/**", "fromSide": "bottom", "toSide": "top", "labelAt": [510, 425] },
 
-    { "id": "training-to-analytics", "from": "training", "to": "analytics", "label": "POST /events", "variant": "dashed", "fromSide": "right", "toSide": "left", "labelDy": -18 },
-    { "id": "auth-to-smtp", "from": "auth", "to": "smtp", "label": "SMTP Send", "variant": "dashed", "fromSide": "bottom", "toSide": "top", "labelDy": 24 },
+    { "id": "training-to-analytics", "from": "training", "to": "analytics", "label": "POST /events", "variant": "dashed", "fromSide": "right", "toSide": "left", "labelAt": [222, 488] },
 
-    { "id": "auth-to-pg", "from": "auth", "to": "postgres", "label": "auth schema", "fromSide": "right", "toSide": "left" },
-    { "id": "training-to-pg", "from": "training", "to": "postgres", "label": "training schema", "fromSide": "bottom", "toSide": "top", "labelDy": 18 },
-    { "id": "analytics-to-pg", "from": "analytics", "to": "postgres", "label": "analytics schema", "fromSide": "bottom", "toSide": "right" },
+    { "id": "training-to-pg", "from": "training", "to": "postgres", "label": "training", "fromSide": "bottom", "toSide": "top", "labelDy": 18 },
+    { "id": "analytics-to-pg", "from": "analytics", "to": "postgres", "label": "analytics", "fromSide": "bottom", "toSide": "top", "labelDy": 18 },
+    { "id": "auth-to-pg", "from": "auth", "to": "postgres", "label": "auth schema", "fromSide": "bottom", "toSide": "right" },
 
     { "id": "pg-to-s3", "from": "postgres", "to": "s3_backup", "label": "S3 Snapshot (3AM)", "variant": "dashed", "fromSide": "bottom", "toSide": "top", "labelDy": 24 },
+    { "id": "auth-to-smtp", "from": "auth", "to": "smtp", "label": "Verify & Reset", "variant": "dashed", "fromSide": "bottom", "toSide": "left" },
 
-    { "id": "prom-scrape-gw", "from": "prometheus", "to": "gateway", "label": "Scrape Metrics", "variant": "dashed", "fromSide": "left", "toSide": "right" },
-    { "id": "prom-scrape-svc", "from": "prometheus", "to": "analytics", "label": "Scrape All", "variant": "dashed", "fromSide": "bottom", "toSide": "right" },
+    { "id": "prom-scrape-gw", "from": "prometheus", "to": "gateway", "label": "Scrape :8090", "variant": "dashed", "fromSide": "left", "toSide": "right" },
+    { "id": "prom-scrape-svc", "from": "prometheus", "to": "auth", "label": "Scrape All", "variant": "dashed", "fromSide": "bottom", "toSide": "right" },
+    { "id": "prom-scrape-node", "from": "prometheus", "to": "node_exporter", "label": "Host Metrics", "variant": "dashed", "fromSide": "right", "toSide": "left", "labelAt": [920, 338] },
     { "id": "promtail-to-loki", "from": "promtail", "to": "loki", "label": "Push Logs", "fromSide": "bottom", "toSide": "top", "labelDy": 18 },
-    { "id": "prom-to-grafana", "from": "prometheus", "to": "grafana", "label": "Metrics", "fromSide": "right", "toSide": "top" },
+    { "id": "prom-to-grafana", "from": "prometheus", "to": "grafana", "label": "Metrics", "fromSide": "right", "toSide": "left" },
     { "id": "loki-to-grafana", "from": "loki", "to": "grafana", "label": "Logs", "fromSide": "right", "toSide": "bottom" },
+    { "id": "grafana-to-smtp", "from": "grafana", "to": "smtp", "label": "Alert Emails", "variant": "dashed", "fromSide": "bottom", "toSide": "right" },
 
-    { "id": "gh-to-ghcr", "from": "github_actions", "to": "ghcr", "label": "Push Images", "fromSide": "bottom", "toSide": "top", "labelDy": 18 },
-    { "id": "ghcr-to-lightsail", "from": "ghcr", "to": "caddy", "label": "docker pull", "variant": "dashed", "fromSide": "left", "toSide": "right" }
+    { "id": "gh-to-ghcr", "from": "github_actions", "to": "ghcr", "label": "Push Images", "fromSide": "bottom", "toSide": "top", "labelAt": [1083, 117] },
+    { "id": "ghcr-to-host", "from": "ghcr", "to": "caddy", "label": "Self-Hosted Pull", "variant": "dashed", "fromSide": "left", "toSide": "right" }
   ],
   "cards": [
     {
       "dot": "cyan",
       "title": "Ingress & Edge",
       "items": [
-        "Cloudflare Zero Trust Tunnel: no public ports exposed",
-        "Caddy internal reverse proxy: /api/** to Gateway, static to Nginx",
-        "Angular 21 PWA installable, no offline caching"
+        "Cloudflare Zero Trust Tunnel: zero open public ports",
+        "Caddy proxy: HSTS/CSP headers + retry buffering (lb_try_duration)",
+        "Angular 21 installable PWA served via Nginx"
       ]
     },
     {
       "dot": "emerald",
-      "title": "Microservices Core",
+      "title": "Microservices & Auth",
       "items": [
-        "Spring Cloud Gateway: stateless JWT + Redis rate-limiting (20/min)",
-        "Java 21 + Spring Boot 3.3.x with virtual threads enabled",
-        "Fire-and-forget POST /internal/events on session completion",
-        "PostgreSQL 16: auth, training, analytics schemas (Flyway-managed)"
+        "Spring Cloud Gateway: stateless JWT + per-route Redis rate-limiting",
+        "Auth Service: BCrypt 12, email verify, SHA-256 reset + session invalidation",
+        "Java 21 + Spring Boot 3.3 virtual threads; async /internal/events",
+        "PostgreSQL 16 (3 Flyway schemas) + Redis 7 L2 query cache"
       ]
     },
     {
       "dot": "rose",
-      "title": "AWS & External Services",
+      "title": "Self-Hosted Infra & Cloud",
       "items": [
-        "AWS Lightsail VM hosts the full Docker Compose stack",
-        "Automated cron pushes daily pg_dump to external AWS S3 bucket",
-        "AWS SES / SMTP provider for email verification links",
-        "GHCR stores 5 multi-stage Docker images per service"
+        "Debian 12 self-hosted Linux server (prod + isolated dev replica)",
+        "Daily 3:00 AM cron pg_dump compressed snapshots to AWS S3",
+        "Resend transactional SMTP for auth flows & Grafana alerts",
+        "GHCR stores multi-stage container images per service"
       ]
     },
     {
       "dot": "violet",
-      "title": "Observability & CI/CD",
+      "title": "Observability & Zero-Downtime CI/CD",
       "items": [
-        "Prometheus scrapes /actuator/prometheus from 4 services (30s)",
-        "Promtail tails all Docker container stdout/stderr via docker.sock",
-        "Grafana Loki stores logs; Grafana UI shows health + p95 latency",
-        "GitHub Actions: CI tests+lint PRs, CD pushes to GHCR + SSH deploy"
+        "Prometheus scrapes 4 Spring Boot services + Node Exporter (:9100)",
+        "Promtail tails Docker logs into Loki within strict RAM limits",
+        "Grafana GitOps dashboards (p95, host) + automated email alerts",
+        "GitHub Actions path-filtered CD on Self-Hosted Runner (--wait)"
       ]
     }
   ]
