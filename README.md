@@ -1,46 +1,45 @@
 # Yes App - Personal Training Platform
 
-I built Yes App to track my own workouts, manage fitness programs, and analyze long-term progress without relying on third-party subscriptions. It is a personal project architected as a set of backend microservices with an Angular PWA on top, designed from the ground up to be scalable, secure, and easy to iterate on locally.
+I built Yes App to track my own workouts, manage fitness programs, and analyze long-term strength and cardio progress without relying on third-party subscriptions. It is a personal project architected as a set of backend microservices with an Angular PWA on top, designed from the ground up to be scalable, secure, observable, and easy to iterate on locally.
 
 ## Architecture
 
 [![Architecture Diagram](docs/architecture.png)](https://jsr-mario.github.io/training-app/)
 
-*Click the diagram above to open the [Interactive Architecture Viewer](https://jsr-mario.github.io/training-app/) (route tracing, node focusing, and guided tours) or open [`docs/architecture.html`](docs/architecture.html) locally.*
+*Click the diagram above to open the [Interactive Architecture Viewer](https://jsr-mario.github.io/training-app/) (route tracing, node focusing, and guided tours) or open [`docs/architecture.html`](docs/architecture.html) locally. The diagram source lives in [`docs/architecture.json`](docs/architecture.json) and is compiled into HTML, GitHub Pages (`docs/index.html`), SVG, and PNG using [Archify](https://archify.si).*
 
 ### Architectural Highlights
 
 1. **Edge & Ingress (Zero Trust)**
    - **Cloudflare Tunnel**: Routes incoming HTTPS traffic into Caddy with zero open public ports.
-   - **Caddy Proxy**: Internal reverse proxy routing static PWA requests to Nginx and `/api/**` to API Gateway.
+   - **Caddy Proxy**: Internal reverse proxy enforcing strict HTTP security headers (HSTS, CSP, X-Frame-Options) while routing static PWA requests to Nginx and `/api/**` to API Gateway, configured with retry buffering (`lb_try_duration` / `lb_try_interval`) for zero-downtime rollouts.
 
 2. **Microservices Core & Data**
-   - **API Gateway (:8080)**: Stateless JWT verification, Redis rate-limiting (20 req/min), and CORS.
-   - **Auth Service (:8081)**: BCrypt 12, JWT issuance, HttpOnly refresh cookies, and email verification.
-   - **Training Service (:8082)**: Core domain logic (Programs, Workouts, Exercises).
-   - **Analytics Service (:8083)**: Pre-calculated volume and progress metrics fed via asynchronous fire-and-forget events.
-   - **PostgreSQL 16**: Multi-schema isolation (`auth`, `training`, `analytics`) with Flyway migrations.
-   - **Redis 7**: Cache and API Gateway rate-limiting storage.
+   - **API Gateway (:8080, Actuator :8090)**: Stateless JWT verification, per-route Redis rate-limiting (dedicated limits for `/login`, `/forgot-password`, public auth routes, and protected APIs), and strict CORS.
+   - **Auth Service (:8081)**: BCrypt 12 password hashing, short-lived JWT access tokens (15m), HttpOnly refresh cookies (7d), asynchronous email verification, and password reset via email (SHA-256 hashed tokens, 60s per-email cooldown, and automatic session/refresh-token invalidation via `password_changed_at`).
+   - **Training Service (:8082)**: Core domain logic covering strength programs, active workout state persistence (in-workout set/rep and exercise edits without mutating the base plan), and cardio tracking (duration, distance, and pace).
+   - **Analytics Service (:8083)**: Volume aggregation, linear-regression total volume trends, strict rep-range-matched progression suggestions and PRs, and cardio analytics (sport filters, KPIs, dual-axis duration/distance charts) fed via asynchronous fire-and-forget events.
+   - **PostgreSQL 16**: Multi-schema isolation (`auth`, `training`, `analytics`) managed via Flyway migrations.
+   - **Redis 7**: API Gateway rate-limiting storage and L2 query caching for `training-service` and `analytics-service`.
 
-3. **Observability Stack (PLG)**
-   - **Prometheus (:9090)**: Continuous 30s scraping of Spring Boot `/actuator/prometheus` metrics.
-   - **Promtail**: Docker log scraper attached directly to `docker.sock`.
-   - **Grafana Loki (:3100)**: Low-footprint indexed log stream storage.
-   - **Grafana (:3000)**: Unified dashboards visualizing system health, p95 latencies, and logs.
+3. **Observability Stack (PLG + Host Monitoring & Alerting)**
+   - **Node Exporter (:9100)**: Host OS metrics (CPU, RAM, and disk utilization).
+   - **Prometheus (:9090)**: Continuous 30s scraping of Spring Boot `/actuator/prometheus` endpoints and `node-exporter` (48h retention within strict memory limits).
+   - **Promtail & Grafana Loki (:3100)**: Docker container log scraping attached to `docker.sock` and low-footprint indexed log stream storage.
+   - **Grafana (`127.0.0.1:3000`)**: Local-only GitOps-provisioned dashboards (service health, p95 latencies, JVM/host gauges, and Loki logs) plus automated SMTP email alerts (CPU >= 95%, RAM > 80% excl. cache, disk >= 50%/80%, and service down).
 
-4. **Infrastructure & DevOps**
-   - **Self-Hosted Linux Server**: Docker Compose production host.
-   - **AWS S3**: Daily automated 3:00 AM cron backups (`backup-s3.sh`) storing encrypted PostgreSQL dumps.
-   - **AWS SES / SMTP**: Transactional emails for account verification links.
-   - **GitHub Actions & GHCR**: Automated CI testing on PRs and CD multi-stage image deployment.
-
+4. **Infrastructure & Zero-Downtime CI/CD**
+   - **Self-Hosted Linux Server (Debian 12)**: Docker Compose host running production alongside an isolated containerized development/staging replica behind dedicated Cloudflare Tunnels.
+   - **GitHub Actions & Self-Hosted Runner**: CI runs Java 21 Maven verification and Node 24 Angular unit tests, build, and lint on PRs (`develop` and `main`). CD uses path filtering (`dorny/paths-filter`) to build and push only modified multi-stage images to GHCR, then deploys locally via a self-hosted runner using container healthchecks (`docker compose up -d --wait`).
+   - **Transactional SMTP (Resend / SMTP)**: Delivers account verification links, password reset links, and Grafana infrastructure alerts.
+   - **AWS S3**: Daily automated 3:00 AM cron backups (`scripts/backup-s3.sh`) storing compressed PostgreSQL snapshots (`.sql.gz`).
 
 ## Tech Stack
 
 **Backend**
-- **Java 21 & Spring Boot 3.3:** Core microservices framework taking advantage of modern Java features.
-- **Spring Cloud Gateway:** Centralized entry point, rate limiting, and stateless JWT validation.
-- **Spring Security & Hibernate / JPA:** Robust authentication and ORM.
+- **Java 21 & Spring Boot 3.3:** Core microservices framework taking advantage of modern Java features and virtual threads.
+- **Spring Cloud Gateway:** Centralized entry point, per-route Redis rate limiting, and stateless JWT validation.
+- **Spring Security & Hibernate / JPA:** Authentication, session invalidation, and ORM.
 
 **Frontend**
 - **Angular 21:** Standalone components and modern Angular features.
@@ -51,26 +50,26 @@ I built Yes App to track my own workouts, manage fitness programs, and analyze l
 - **PostgreSQL 16:** Relational data storage with per-service isolated schemas.
 - **Redis 7:** Rate limiting and L2 query caching.
 - **Flyway:** Automated, version-controlled database migrations.
-- **Prometheus, Grafana, Loki & Promtail:** Centralized observability, log aggregation, and metrics.
+- **Prometheus, Node Exporter, Grafana, Loki & Promtail:** Centralized host/application metrics, log aggregation, GitOps dashboards, and automated SMTP alerting.
 
 **Infrastructure & DevOps**
-- **Docker & Docker Compose:** Containerized environments for consistent development and production.
-- **GitHub Actions (CI/CD):** Automated testing and multi-stage container builds.
+- **Docker & Docker Compose:** Containerized environments with healthcheck-gated startup (`service_healthy`) for consistent development and production.
+- **GitHub Actions (CI/CD) & Self-Hosted Runner:** Automated PR testing, path-filtered multi-stage container builds to GHCR, and zero-downtime local deployment.
 - **Self-Hosted Linux Server & Cloudflare Tunnels:** Secure deployment without exposed public ports.
 
 ## Key Technical Highlights
 
-- The application is split into independently scalable microservices (Authentication, Training, Analytics) rather than a monolith.
-- All external traffic flows through a single Spring Cloud API Gateway, which handles JWT validation statelessly and enforces IP-based rate limiting via Redis.
-- Cross-service communication relies on asynchronous fire-and-forget events; for instance, the training service notifies the analytics engine of a completed workout without blocking the user's flow.
-- Security is strictly enforced via short-lived access tokens (15m), HttpOnly refresh cookies (7d), and BCrypt password hashing, utilizing environment variables to avoid any hardcoded credentials.
-- Automated GitHub Actions pipelines ensure every pull request passes unit tests before building and deploying multi-stage, optimized Docker containers.
-- To keep infrastructure costs low, system monitoring collects logs and critical metrics (like p95 response times) efficiently within a strict memory footprint using Prometheus and Loki.
-- Custom bash scripts orchestrate a hybrid local development environment, blending Dockerized databases with native JVM/Node execution to enable fast iteration and rapid hot-reloads.
+- The application is split into independently deployable microservices (Authentication, Training, Analytics) rather than a monolith.
+- All external traffic flows through Cloudflare Zero Trust Tunnels, Caddy (with HTTP security headers and rollout retry buffering), and Spring Cloud API Gateway, which validates JWTs statelessly and enforces per-route IP rate limiting via Redis.
+- Cross-service communication relies on asynchronous fire-and-forget events; for instance, `training-service` notifies `analytics-service` of completed workouts without blocking the user's flow.
+- Security is enforced via short-lived access tokens (15m), HttpOnly refresh cookies (7d), BCrypt 12 hashing, SHA-256 hashed password-reset tokens with 60s cooldowns, automatic refresh-token invalidation on password change, and strict environment-variable configuration.
+- Zero-downtime deployments combine path-filtered CD builds (`dorny/paths-filter`), Spring Boot Actuator / Nginx healthchecks (`docker compose up -d --wait`), and Caddy upstream retry buffering on a self-hosted GitHub Actions runner.
+- System monitoring collects container logs, Spring Boot p95 latencies, and host CPU/RAM/disk metrics within a tight memory budget using Prometheus, Node Exporter, Loki, and Grafana GitOps alerting.
+- Both a hybrid local workflow (Dockerized data stores + native JVM/Node hot-reload) and an isolated containerized dev replica (`docker-compose.override.yml`) are supported for fast iteration.
 
 ## Local Development Setup
 
-To provide the best developer experience, we use a **Hybrid Approach** for local development. Running 12+ containers locally consumes significant resources and slows down iteration. Instead, we run Postgres and Redis in Docker, while the microservices and Angular frontend run natively for immediate feedback.
+For standalone local development on a workstation, a **Hybrid Approach** keeps resource usage low: Postgres and Redis run in Docker while the microservices and Angular frontend run natively for immediate hot-reload feedback.
 
 **Prerequisites:** Docker, NodeJS 24+, Java 21+, Maven
 
@@ -88,7 +87,7 @@ To provide the best developer experience, we use a **Hybrid Approach** for local
    ./scripts/start-local.sh
    ```
    *This launches Postgres/Redis via Docker, waits for initialization, and boots all 4 Spring Boot services and the Angular frontend simultaneously with color-coded logs.*
-   *Note: For testing data, create your own test account locally or use the built-in admin seed.*
+   *Note: Leave SMTP credentials blank in local dev to log verification/reset links to the console.*
 
 4. **Access the App:**
    - **Frontend (Hot-Reload):** `http://localhost:4200`
@@ -97,37 +96,43 @@ To provide the best developer experience, we use a **Hybrid Approach** for local
 5. **Stop the Environment:**
    Press `Ctrl+C` in the terminal to gracefully shut down the JVM/Node processes and automatically stop the Docker containers. If processes become orphaned, run `./scripts/stop-local.sh` to forcefully clean up the ports.
 
-## Production Replica (Full Docker)
+## Production Replica & Isolated Containerized Dev (Full Docker)
 
-To test the exact infrastructure that runs on the production server (including Prometheus, Grafana, and internal routing), use the full compose file. Ensure you have a populated `.env` file in the root.
+To run the full infrastructure stack (including Caddy, Cloudflare Tunnel, Prometheus, Node Exporter, Loki, Promtail, and Grafana), use the root compose file with a populated `.env` file:
 
 ```bash
-docker compose up -d
+docker compose up -d --wait
 ```
 - **Frontend (Production Bundle):** Accessible via your configured `DOMAIN_NAME` (routed through Cloudflare Tunnel).
-- **Grafana Monitoring:** `http://localhost:3000` (accessible locally or via SSH Tunnel if deployed remotely).
+- **Grafana Monitoring:** Bound strictly to `http://127.0.0.1:3000` (access locally or via SSH tunnel).
+
+**Isolated Containerized Dev Replica:**
+When running a separate development/staging copy on the same Linux host alongside production, create an unversioned `docker-compose.override.yml` in the dev checkout to:
+- Override application services with local image names and `pull_policy: build` so `docker compose up -d --build --wait <service>` rebuilds only the targeted service.
+- Attach `prometheus`, `node-exporter`, `loki-init`, `loki`, `promtail`, and `grafana` to a Compose profile (e.g., `profiles: ["observability"]`) so they stay disabled by default and do not conflict with production's `127.0.0.1:3000` Grafana binding.
+- Set `MANAGEMENT_HEALTH_MAIL_ENABLED=false` on `auth-service` when SMTP is intentionally disabled in dev, and expose Caddy/Postgres on alternate localhost ports (e.g., `127.0.0.1:8088` and `127.0.0.1:5433`) alongside a dedicated dev Cloudflare Tunnel token.
 
 ## Hosting on a New Server
 
-When setting up a fresh Linux server (e.g., a dedicated server, VPS, or cloud instance), here is everything needed to get the stack running.
+When setting up a fresh Linux server (e.g., a mini PC, dedicated server, or VPS running Debian 12+), here is everything needed to get the stack running.
 
 ### 1. Initial Server Dependencies
 
-**Install Docker (Official):** Avoid older OS repositories -- the official script installs Docker and the latest `docker-compose-plugin`.
+**Install Docker (Official):** Avoid older OS repositories -- the official script installs Docker Engine and `docker-compose-plugin`.
 ```bash
 curl -fsSL https://get.docker.com -o get-docker.sh && sudo sh get-docker.sh
 sudo usermod -aG docker $USER
 newgrp docker
 ```
 
-**Install AWS CLI v2** (required if using S3 backups):
+**Install AWS CLI v2** (required for S3 backups):
 ```bash
 sudo apt update && sudo apt install -y unzip curl
 curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "awscliv2.zip"
 unzip awscliv2.zip && sudo ./aws/install && rm -rf aws awscliv2.zip
 ```
 
-**Allocate 4 GB Swap Space** to protect against OOM errors on small instances:
+**Allocate 4 GB Swap Space** to protect against OOM errors on constrained hosts:
 ```bash
 sudo fallocate -l 4G /swapfile
 sudo chmod 600 /swapfile
@@ -138,12 +143,18 @@ sudo sysctl vm.swappiness=10
 echo 'vm.swappiness=10' | sudo tee -a /etc/sysctl.conf
 ```
 
-### 2. Application Setup & CI/CD Reminders
+### 2. Application Setup & Self-Hosted CI/CD Runner
 
-1. Clone the repository and navigate to the project root.
-2. Create your `.env` file from `.env.example` and fill in all production values.
-3. Run `aws configure` to grant S3 access to the backup scripts.
-4. **If migrating from another server:** update the corresponding secrets in your GitHub repository settings (SSH keys, server IPs, tunnel tokens) so that your GitHub Actions pipelines target the new environment correctly.
+1. Generate an SSH keypair on the host (`ssh-keygen -t ed25519`) and register the public key in GitHub so the server and CD pipeline can pull via SSH.
+2. Clone the repository and navigate to the project root.
+3. Create your `.env` file from `.env.example` and fill in all production values (`chmod 600 .env`).
+4. Run `aws configure` to grant S3 access to the backup and restore scripts.
+5. **Configure the GitHub Actions Self-Hosted Runner:** `.github/workflows/cd.yml` deploys locally via `runs-on: self-hosted` (no public SSH port or server IP secrets are required in GitHub Actions). Register a new self-hosted runner under `Settings -> Actions -> Runners`, install it as a `systemd --user` service, and enable linger so it starts automatically on boot:
+   ```bash
+   sudo loginctl enable-linger $USER
+   systemctl --user enable --now actions-runner-training-app.service
+   ```
+   *If migrating from an older server, rotate the Cloudflare Tunnel token (or stop the old stack first) and remove the old self-hosted runner entry in GitHub once the new host is active.*
 
 ### 3. Database Initialization (Fresh vs Restore)
 
@@ -151,31 +162,34 @@ echo 'vm.swappiness=10' | sudo tee -a /etc/sysctl.conf
 
 If you are starting from scratch:
 ```bash
-docker compose up -d
+docker compose up -d --wait
 ```
-*Flyway will automatically create all required schemas and tables on first startup.*
+*Flyway automatically creates all required schemas (`auth`, `training`, `analytics`) and tables on first startup.*
 
 **Option B: Restore from an S3 Backup**
 
 If you have an existing backup, do **not** start the full stack yet. If you already ran `docker compose up -d`, wipe the database volumes first (`docker compose down -v`) to prevent Flyway from creating conflicting schemas.
 
-1. Start only the database container:
+1. Start only the database container and wait until it is healthy:
    ```bash
-   docker compose up -d postgres
+   docker compose up -d --wait postgres
    ```
-2. Wait a few seconds for Postgres to initialize, then restore the dump:
+2. Restore the dump using either a specific date (`YYYY-MM-DD`) or a full S3 URI:
    ```bash
-   # Use the specific backup date (YYYY-MM-DD)
-   ./scripts/restore-from-s3.sh 2026-07-25
+   # By date (picks the latest snapshot for that day from S3_BUCKET)
+   ./scripts/restore-from-s3.sh 2026-12-07
+
+   # Or by exact S3 URI
+   ./scripts/restore-from-s3.sh s3://your-bucket-name/db-backup-2026-12-07_00-01-48.sql.gz
    ```
 3. Once the restore completes without `already exists` errors, bring up the full stack:
    ```bash
-   docker compose up -d
+   docker compose up -d --wait
    ```
 
 ### 4. Database Backups
 
-**Manual backup** -- push a snapshot to your configured `S3_BUCKET` on demand:
+**Manual backup** -- push a compressed snapshot to your configured `S3_BUCKET` on demand:
 ```bash
 ./scripts/backup-s3.sh
 ```
@@ -186,12 +200,13 @@ If you have an existing backup, do **not** start the full stack yet. If you alre
    ```bash
    crontab -e
    ```
-2. Add the following line (replace `/path/to/training-app` with your actual project path):
+2. Add the following lines (replace `/path/to/training-app` with your actual project path and ensure `PATH` includes the directory containing `aws`, such as `/usr/local/bin` or `$HOME/.local/bin`):
    ```cron
+   PATH=/home/your-user/.local/bin:/usr/local/bin:/usr/bin:/bin
    # Run AWS S3 Database Backup every day at 03:00 AM
    0 3 * * * cd /path/to/training-app && ./scripts/backup-s3.sh >> /path/to/training-app/db-backup.log 2>&1
    ```
-   *Ensure the AWS CLI is configured with the correct permissions for the user running the cron job.*
+   *Ensure the AWS CLI is configured with the correct IAM permissions for the user running the cron job.*
 
 ## Environment Variables
 
@@ -204,73 +219,73 @@ The application relies strictly on environment variables for all secrets and con
 - **`JWT_SECRET`**: 256-bit random hex string for signing JWT tokens (`openssl rand -hex 32`).
 - **`JWT_ACCESS_EXPIRY_MINUTES` / `JWT_REFRESH_EXPIRY_DAYS`**: Token lifetime configuration.
 - **`ADMIN_USERNAME` / `ADMIN_EMAIL` / `ADMIN_PASSWORD`**: Initial admin account seeded idempotently on startup.
-- **`ALLOWED_ORIGIN`**: Strict CORS origin enforced at the Gateway.
+- **`ALLOWED_ORIGIN`**: Strict CORS origin enforced at the Gateway (typically `https://${DOMAIN_NAME}`).
 - **`DOMAIN_NAME`**: Public domain used for Cloudflare routing and proxy rules.
-- **`CLOUDFLARE_TUNNEL_TOKEN`**: Tunnel authentication token for secure ingress.
+- **`CLOUDFLARE_TUNNEL_TOKEN`**: Tunnel authentication token for secure Zero Trust ingress.
 - **`COOKIE_SECURE`**: Set to `true` in production to enforce `Secure` on refresh token cookies.
-- **`AUTH_SERVICE_URL` / `TRAINING_SERVICE_URL` / `ANALYTICS_SERVICE_URL`**: Internal service base URLs used by the Gateway for routing.
+- **`AUTH_SERVICE_URL` / `TRAINING_SERVICE_URL` / `ANALYTICS_SERVICE_URL`**: Internal service base URLs used by the Gateway and `training-service`.
 - **`S3_BUCKET`**: Target AWS S3 bucket URI for automated database snapshots.
-- **`SPRING_MAIL_HOST` / `SPRING_MAIL_PORT` / `SPRING_MAIL_USERNAME` / `SPRING_MAIL_PASSWORD`**: SMTP credentials for outgoing email (e.g., verification links).
-- **`APP_FRONTEND_URL`**: Public-facing web URL included in email verification links.
+- **`SPRING_MAIL_HOST` / `SPRING_MAIL_PORT` / `SPRING_MAIL_USERNAME` / `SPRING_MAIL_PASSWORD`**: Transactional SMTP credentials (e.g., Resend) shared by `auth-service` (account verification and password reset emails) and Grafana (`GF_SMTP_*` automated infrastructure alerts).
+- **`APP_FRONTEND_URL`**: Public-facing web URL included in account verification and password reset links.
 - **`GRAFANA_PASSWORD`**: Admin password for the Grafana UI. Defaults to `admin` if not set.
 
 ### Example `.env`
 
-The block below shows the expected shape of each variable. **All values here are fake** -- replace every entry with your actual credentials before running the application.
+The block below shows the expected shape of each variable aligned with `.env.example`. **All values here are placeholders** -- replace every entry with your actual credentials before running the application.
 
 ```env
-# ─── Database ─────────────────────────────────────────────
+# --- Database -------------------------------------------------
 POSTGRES_HOST=postgres
 POSTGRES_PORT=5432
-POSTGRES_DB=training_db
-POSTGRES_USER=training_user
-POSTGRES_PASSWORD=changeme_secure_pw
+POSTGRES_DB=trainingapp
+POSTGRES_USER=trainingapp_user
+POSTGRES_PASSWORD=<your-postgres-password>
 
-# ─── Redis ────────────────────────────────────────────────
+# --- Redis ----------------------------------------------------
 REDIS_HOST=redis
 REDIS_PORT=6379
-REDIS_PASSWORD=changeme_redis_pw
+REDIS_PASSWORD=<your-redis-password>
 
-# ─── Auth / JWT ───────────────────────────────────────────
+# --- Auth / JWT -----------------------------------------------
 JWT_SECRET=<64-char-hex-generated-with-openssl-rand-hex-32>
 JWT_ACCESS_EXPIRY_MINUTES=15
 JWT_REFRESH_EXPIRY_DAYS=7
 COOKIE_SECURE=true
 
-# ─── Admin seed ───────────────────────────────────────────
+# --- Admin seed -----------------------------------------------
 ADMIN_USERNAME=admin
 ADMIN_EMAIL=admin@yourdomain.example.com
-ADMIN_PASSWORD=changeme_admin_pw
+ADMIN_PASSWORD=<your-admin-password>
 
-# ─── CORS & Domain ────────────────────────────────────────
-ALLOWED_ORIGIN=https://yourdomain.example.com
+# --- CORS & Domain --------------------------------------------
 DOMAIN_NAME=yourdomain.example.com
+ALLOWED_ORIGIN=https://${DOMAIN_NAME}
 
-# ─── Internal service routing ─────────────────────────────
+# --- Internal service routing ---------------------------------
 AUTH_SERVICE_URL=http://auth-service:8081
 TRAINING_SERVICE_URL=http://training-service:8082
 ANALYTICS_SERVICE_URL=http://analytics-service:8083
 
-# ─── Cloudflare ───────────────────────────────────────────
+# --- Cloudflare -----------------------------------------------
 CLOUDFLARE_TUNNEL_TOKEN=<from-cloudflare-zero-trust-dashboard>
 
-# ─── AWS S3 Backups ───────────────────────────────────────
+# --- AWS S3 Backups -------------------------------------------
 S3_BUCKET=s3://your-bucket-name/backups
 
-# ─── Email (SMTP) ─────────────────────────────────────────
+# --- Email (Transactional SMTP: Auth & Grafana Alerts) --------
 SPRING_MAIL_HOST=smtp.example.com
 SPRING_MAIL_PORT=587
 SPRING_MAIL_USERNAME=noreply@yourdomain.example.com
-SPRING_MAIL_PASSWORD=changeme_smtp_pw
+SPRING_MAIL_PASSWORD=<your-smtp-password>
 APP_FRONTEND_URL=https://yourdomain.example.com
 
-# ─── Observability ────────────────────────────────────────
-GRAFANA_PASSWORD=changeme_grafana_pw
+# --- Observability --------------------------------------------
+GRAFANA_PASSWORD=<your-grafana-password>
 ```
 
 ## Deployment & Infrastructure
 
-The production environment runs on a self-hosted Linux server, secured entirely behind Cloudflare Tunnels (Zero Trust Access). No application ports are exposed to the public internet.
+The production environment runs on a self-hosted Debian 12 Linux server, secured behind Cloudflare Tunnels (Zero Trust Access) with zero public application ports exposed.
 
-**Automated Backups:**
-Host-level cron scripts (`scripts/backup-s3.sh`) push daily Postgres database snapshots to an encrypted AWS S3 bucket. A companion script (`scripts/restore-from-s3.sh`) is provided for disaster recovery and seamless migration across instances.
+- **Zero-Downtime Delivery:** Merges to `main` trigger `.github/workflows/cd.yml`, which detects modified services via `dorny/paths-filter`, builds and pushes only affected multi-stage Docker images to GHCR, and deploys locally on a self-hosted GitHub Actions runner using `docker compose up -d --wait` and Caddy upstream retry buffering.
+- **Automated Backups & Recovery:** Host-level cron jobs (`scripts/backup-s3.sh`) push daily compressed PostgreSQL snapshots to AWS S3, paired with `scripts/restore-from-s3.sh` for fast disaster recovery or server migration.
