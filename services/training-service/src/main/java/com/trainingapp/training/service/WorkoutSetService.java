@@ -13,7 +13,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -21,6 +27,10 @@ import java.util.stream.Collectors;
 @Service
 @Transactional(readOnly = true)
 public class WorkoutSetService {
+
+    private static final double OUTLIER_LOW_RATIO = 0.40;
+    private static final double OUTLIER_HIGH_RATIO = 1.60;
+    private static final double EPSILON = 1e-9;
 
     private final WorkoutSetRepository setRepository;
     private final WorkoutSessionRepository sessionRepository;
@@ -62,14 +72,11 @@ public class WorkoutSetService {
         set.setWeightKg(request.weightKg());
 
         WorkoutSet saved = setRepository.save(set);
-        
+
         List<WorkoutSet> allSets = setRepository.findBySessionIdOrderByLoggedAtAsc(session.getId());
-        double maxPerf = calculateMaxPerf(allSets, sessionExercise.getId());
-        
-        // Calculate if it's a PR by looking at past suggestions
-        PrResult prResult = checkPr(session.getUserId(), saved);
-        
-        return mapToResponse(saved, maxPerf, prResult);
+        ExerciseBaseline baseline = buildExerciseBaseline(allSets, sessionExercise, session.getUserId(), session.getId());
+
+        return mapToResponse(saved, baseline, session.getUserId());
     }
 
     public List<WorkoutSetResponse> getSetsForSession(UUID sessionId, UUID userId) {
@@ -78,11 +85,15 @@ public class WorkoutSetService {
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Workout session not found"));
 
         List<WorkoutSet> allSets = setRepository.findBySessionIdOrderByLoggedAtAsc(sessionId);
+        Map<UUID, ExerciseBaseline> baselines = new HashMap<>();
         return allSets.stream()
             .map(set -> {
-                double maxPerf = calculateMaxPerf(allSets, set.getSessionExercise().getId());
-                PrResult prResult = checkPr(userId, set);
-                return mapToResponse(set, maxPerf, prResult);
+                SessionExercise se = set.getSessionExercise();
+                ExerciseBaseline baseline = baselines.computeIfAbsent(
+                    se.getId(),
+                    id -> buildExerciseBaseline(allSets, se, userId, sessionId)
+                );
+                return mapToResponse(set, baseline, userId);
             })
             .collect(Collectors.toList());
     }
@@ -109,10 +120,12 @@ public class WorkoutSetService {
         set.setRepsCompletedRight(sessionExercise.getExercise().isUnilateral() ? request.repsCompletedRight() : null);
         set.setWeightKg(request.weightKg());
         WorkoutSet saved = setRepository.save(set);
-        List<WorkoutSet> allSets = setRepository.findBySessionIdOrderByLoggedAtAsc(set.getSession().getId());
-        double maxPerf = calculateMaxPerf(allSets, sessionExercise.getId());
-        PrResult prResult = checkPr(userId, saved);
-        return mapToResponse(saved, maxPerf, prResult);
+
+        UUID sessionId = set.getSession().getId();
+        List<WorkoutSet> allSets = setRepository.findBySessionIdOrderByLoggedAtAsc(sessionId);
+        ExerciseBaseline baseline = buildExerciseBaseline(allSets, sessionExercise, userId, sessionId);
+
+        return mapToResponse(saved, baseline, userId);
     }
 
     @Transactional
@@ -127,29 +140,260 @@ public class WorkoutSetService {
         setRepository.delete(set);
     }
 
-    private double calculateMaxPerf(List<WorkoutSet> sets, UUID sessionExerciseId) {
-        double max = 0;
+    private record HistoricalReference(double maxPerf, double maxWeight, double maxReps) {}
+
+    private record ExerciseBaseline(
+        double sessionNormalMaxPerf,
+        double outlierRefPerf,
+        double outlierRefWeight,
+        double outlierRefReps,
+        boolean hasPositiveWeight
+    ) {}
+
+    private int getTotalReps(WorkoutSet s) {
+        if (s.getRepsCompleted() == null) return 0;
+        return s.getRepsCompleted() + (s.getRepsCompletedRight() != null ? s.getRepsCompletedRight() : 0);
+    }
+
+    private double getSetWeight(WorkoutSet s) {
+        return s.getWeightKg() != null ? s.getWeightKg().doubleValue() : 0.0;
+    }
+
+    private double getSetPerf(WorkoutSet s) {
+        return getSetWeight(s) * getTotalReps(s);
+    }
+
+    private double computeMedian(double[] values) {
+        if (values.length == 0) return 0;
+        double[] sorted = Arrays.copyOf(values, values.length);
+        Arrays.sort(sorted);
+        int mid = sorted.length / 2;
+        if (sorted.length % 2 == 1) {
+            return sorted[mid];
+        }
+        return (sorted[mid - 1] + sorted[mid]) / 2.0;
+    }
+
+    private List<WorkoutSet> filterUpwardSpikes(List<WorkoutSet> sets) {
+        if (sets.size() < 3) {
+            return sets;
+        }
+        boolean hasPositiveWeight = sets.stream().anyMatch(s -> getSetWeight(s) > 0);
+        double medianPerf = computeMedian(sets.stream().mapToDouble(this::getSetPerf).toArray());
+        double medianWeight = computeMedian(sets.stream().mapToDouble(this::getSetWeight).toArray());
+        double medianReps = computeMedian(sets.stream().mapToDouble(this::getTotalReps).toArray());
+
+        List<WorkoutSet> normalSets = new ArrayList<>();
         for (WorkoutSet s : sets) {
-            if (s.getSessionExercise().getId().equals(sessionExerciseId) && s.getWeightKg() != null && s.getRepsCompleted() != null) {
-                int reps = s.getRepsCompleted() + (s.getRepsCompletedRight() != null ? s.getRepsCompletedRight() : 0);
-                double perf = s.getWeightKg().doubleValue() * reps;
-                if (perf > max) {
-                    max = perf;
+            if (hasPositiveWeight && medianPerf > 0) {
+                boolean perfOk = getSetPerf(s) <= medianPerf * OUTLIER_HIGH_RATIO + EPSILON;
+                boolean weightOk = medianWeight <= 0 || getSetWeight(s) <= medianWeight * OUTLIER_HIGH_RATIO + EPSILON;
+                if (perfOk && weightOk) {
+                    normalSets.add(s);
+                }
+            } else if (medianReps > 0) {
+                if (getTotalReps(s) <= medianReps * OUTLIER_HIGH_RATIO + EPSILON) {
+                    normalSets.add(s);
+                }
+            } else {
+                normalSets.add(s);
+            }
+        }
+        return normalSets.isEmpty() ? sets : normalSets;
+    }
+
+    private Optional<HistoricalReference> findHistoricalReference(SessionExercise se, UUID userId, UUID sessionId) {
+        if (se == null || se.getExercise() == null || se.getExercise().getId() == null || userId == null || sessionId == null) {
+            return Optional.empty();
+        }
+
+        List<WorkoutSet> historical = setRepository.findCompletedSetsForExerciseExcludingSession(
+            se.getExercise().getId(), userId, sessionId
+        );
+        if (historical == null || historical.isEmpty()) {
+            return Optional.empty();
+        }
+
+        int minReps = se.getReps() != null ? se.getReps() : 10;
+        int maxReps = se.getRepsMax() != null ? se.getRepsMax() : minReps;
+        boolean isAmrap = se.isAmrap();
+        boolean isUnilateral = se.getExercise().isUnilateral();
+
+        Map<UUID, List<WorkoutSet>> bySession = new LinkedHashMap<>();
+        for (WorkoutSet hs : historical) {
+            if (hs.getSession() != null && hs.getSession().getId() != null) {
+                bySession.computeIfAbsent(hs.getSession().getId(), k -> new ArrayList<>()).add(hs);
+            }
+        }
+
+        for (List<WorkoutSet> sessionSets : bySession.values()) {
+            List<WorkoutSet> compatible = new ArrayList<>();
+            for (WorkoutSet hs : sessionSets) {
+                if (hs.getRepsCompleted() == null) continue;
+                if (isAmrap) {
+                    compatible.add(hs);
+                } else {
+                    int effectiveReps = (isUnilateral && hs.getRepsCompletedRight() != null)
+                        ? Math.min(hs.getRepsCompleted(), hs.getRepsCompletedRight())
+                        : hs.getRepsCompleted();
+                    if (effectiveReps >= minReps - 1 && effectiveReps <= maxReps + 5) {
+                        compatible.add(hs);
+                    }
+                }
+            }
+            if (!compatible.isEmpty()) {
+                List<WorkoutSet> cleaned = filterUpwardSpikes(compatible);
+                double maxPerf = 0;
+                double maxWeight = 0;
+                double maxRepsVal = 0;
+                for (WorkoutSet hs : cleaned) {
+                    maxPerf = Math.max(maxPerf, getSetPerf(hs));
+                    maxWeight = Math.max(maxWeight, getSetWeight(hs));
+                    maxRepsVal = Math.max(maxRepsVal, getTotalReps(hs));
+                }
+                if (maxPerf > 0 || maxRepsVal > 0) {
+                    return Optional.of(new HistoricalReference(maxPerf, maxWeight, maxRepsVal));
                 }
             }
         }
-        return max;
+
+        return Optional.empty();
     }
 
-    private String calculatePerformanceStatus(WorkoutSet set, double maxPerf) {
+    private boolean isOutlierRatio(double value, double ref) {
+        if (ref <= 0) return false;
+        double ratio = value / ref;
+        return ratio < (OUTLIER_LOW_RATIO - EPSILON) || ratio > (OUTLIER_HIGH_RATIO + EPSILON);
+    }
+
+    private boolean isSetOutlier(WorkoutSet s, double refPerf, double refWeight, double refReps, boolean hasPositiveWeight) {
+        if (s.getRepsCompleted() == null) return false;
+        if (hasPositiveWeight && refPerf > 0) {
+            if (isOutlierRatio(getSetPerf(s), refPerf)) {
+                return true;
+            }
+            if (refWeight > 0 && isOutlierRatio(getSetWeight(s), refWeight)) {
+                return true;
+            }
+            return false;
+        }
+        if (refReps > 0) {
+            return isOutlierRatio(getTotalReps(s), refReps);
+        }
+        return false;
+    }
+
+    private double distanceToHistory(WorkoutSet s, HistoricalReference ref, boolean hasPositiveWeight) {
+        if (hasPositiveWeight && ref.maxPerf() > 0) {
+            double perfDist = Math.abs(Math.log(Math.max(getSetPerf(s), 0.01) / ref.maxPerf()));
+            double weightDist = ref.maxWeight() > 0
+                ? Math.abs(Math.log(Math.max(getSetWeight(s), 0.01) / ref.maxWeight()))
+                : 0.0;
+            return perfDist + weightDist;
+        }
+        if (ref.maxReps() > 0) {
+            return Math.abs(Math.log(Math.max(getTotalReps(s), 0.1) / ref.maxReps()));
+        }
+        return 0.0;
+    }
+
+    private ExerciseBaseline buildExerciseBaseline(List<WorkoutSet> allSessionSets, SessionExercise se, UUID userId, UUID sessionId) {
+        List<WorkoutSet> exerciseSets = new ArrayList<>();
+        if (allSessionSets != null && se != null && se.getId() != null) {
+            for (WorkoutSet s : allSessionSets) {
+                if (s.getSessionExercise() != null
+                        && se.getId().equals(s.getSessionExercise().getId())
+                        && s.getRepsCompleted() != null) {
+                    exerciseSets.add(s);
+                }
+            }
+        }
+
+        if (exerciseSets.isEmpty()) {
+            return new ExerciseBaseline(0, 0, 0, 0, false);
+        }
+
+        Optional<HistoricalReference> histOpt = findHistoricalReference(se, userId, sessionId);
+        boolean hasPositiveWeight = exerciseSets.stream().anyMatch(s -> getSetWeight(s) > 0)
+            || (histOpt.isPresent() && histOpt.get().maxWeight() > 0);
+
+        if (exerciseSets.size() == 1) {
+            WorkoutSet s1 = exerciseSets.get(0);
+            double p1 = getSetPerf(s1);
+            double w1 = getSetWeight(s1);
+            double r1 = getTotalReps(s1);
+            if (histOpt.isPresent()) {
+                HistoricalReference h = histOpt.get();
+                return new ExerciseBaseline(p1, h.maxPerf(), h.maxWeight(), h.maxReps(), hasPositiveWeight);
+            }
+            return new ExerciseBaseline(p1, p1, w1, r1, hasPositiveWeight);
+        }
+
+        if (exerciseSets.size() == 2) {
+            WorkoutSet s1 = exerciseSets.get(0);
+            WorkoutSet s2 = exerciseSets.get(1);
+            double p1 = getSetPerf(s1);
+            double w1 = getSetWeight(s1);
+            double r1 = getTotalReps(s1);
+            double p2 = getSetPerf(s2);
+            double w2 = getSetWeight(s2);
+            double r2 = getTotalReps(s2);
+
+            boolean conflict = isSetOutlier(s1, p2, w2, r2, hasPositiveWeight)
+                || isSetOutlier(s2, p1, w1, r1, hasPositiveWeight);
+
+            if (!conflict) {
+                double maxP = Math.max(p1, p2);
+                double maxW = Math.max(w1, w2);
+                double maxR = Math.max(r1, r2);
+                return new ExerciseBaseline(maxP, maxP, maxW, maxR, hasPositiveWeight);
+            }
+
+            if (histOpt.isPresent()) {
+                HistoricalReference h = histOpt.get();
+                double dist1 = distanceToHistory(s1, h, hasPositiveWeight);
+                double dist2 = distanceToHistory(s2, h, hasPositiveWeight);
+                WorkoutSet anchor = dist1 <= dist2 ? s1 : s2;
+                if (isSetOutlier(anchor, h.maxPerf(), h.maxWeight(), h.maxReps(), hasPositiveWeight)) {
+                    return new ExerciseBaseline(h.maxPerf(), h.maxPerf(), h.maxWeight(), h.maxReps(), hasPositiveWeight);
+                }
+                double ap = getSetPerf(anchor);
+                double aw = getSetWeight(anchor);
+                double ar = getTotalReps(anchor);
+                return new ExerciseBaseline(ap, ap, aw, ar, hasPositiveWeight);
+            }
+
+            return new ExerciseBaseline(p1, p1, w1, r1, hasPositiveWeight);
+        }
+
+        List<WorkoutSet> normalSets = filterUpwardSpikes(exerciseSets);
+        double maxP = 0;
+        double maxW = 0;
+        double maxR = 0;
+        for (WorkoutSet s : normalSets) {
+            maxP = Math.max(maxP, getSetPerf(s));
+            maxW = Math.max(maxW, getSetWeight(s));
+            maxR = Math.max(maxR, getTotalReps(s));
+        }
+        return new ExerciseBaseline(maxP, maxP, maxW, maxR, hasPositiveWeight);
+    }
+
+    private String calculatePerformanceStatus(WorkoutSet set, ExerciseBaseline baseline) {
         if (set.getRepsCompleted() == null) return "GOOD";
 
-        int reps = set.getRepsCompleted() + (set.getRepsCompletedRight() != null ? set.getRepsCompletedRight() : 0);
+        if (isSetOutlier(
+                set,
+                baseline.outlierRefPerf(),
+                baseline.outlierRefWeight(),
+                baseline.outlierRefReps(),
+                baseline.hasPositiveWeight())) {
+            return "SUSPICIOUS";
+        }
 
         Double ratio = null;
-        if (set.getWeightKg() != null && maxPerf > 0) {
-            double perf = set.getWeightKg().doubleValue() * reps;
-            ratio = perf / maxPerf;
+        if (set.getWeightKg() != null && baseline.sessionNormalMaxPerf() > 0) {
+            double perf = getSetPerf(set);
+            ratio = perf / baseline.sessionNormalMaxPerf();
         }
 
         if (ratio != null && ratio < 0.70) {
@@ -213,7 +457,12 @@ public class WorkoutSetService {
         return "31+";
     }
 
-    private WorkoutSetResponse mapToResponse(WorkoutSet set, double maxPerf, PrResult prResult) {
+    private WorkoutSetResponse mapToResponse(WorkoutSet set, ExerciseBaseline baseline, UUID userId) {
+        String status = calculatePerformanceStatus(set, baseline);
+        PrResult prResult = "SUSPICIOUS".equals(status)
+            ? new PrResult(false, null, null)
+            : checkPr(userId, set);
+
         return new WorkoutSetResponse(
             set.getId(),
             set.getSession().getId(),
@@ -223,7 +472,7 @@ public class WorkoutSetService {
             set.getRepsCompletedRight(),
             set.getWeightKg(),
             set.getLoggedAt(),
-            calculatePerformanceStatus(set, maxPerf),
+            status,
             prResult.isNewPr(),
             prResult.previousWeight(),
             prResult.previousReps()

@@ -193,6 +193,8 @@ export interface WorkoutSetRequest {
   weightKg?: number;
 }
 
+export type SetPerformanceStatus = 'GOOD' | 'WARNING' | 'CRITICAL' | 'WARMUP' | 'SUSPICIOUS';
+
 export interface WorkoutSetResponse {
   id: string;
   sessionId: string;
@@ -202,7 +204,7 @@ export interface WorkoutSetResponse {
   repsCompletedRight?: number;
   weightKg?: number;
   loggedAt: string;
-  performanceStatus?: 'GOOD' | 'WARNING' | 'CRITICAL' | 'WARMUP';
+  performanceStatus?: SetPerformanceStatus;
   isNewPr?: boolean;
   previousPrWeight?: number;
   previousPrReps?: number;

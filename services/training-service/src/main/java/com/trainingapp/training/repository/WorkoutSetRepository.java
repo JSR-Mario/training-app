@@ -21,6 +21,15 @@ public interface WorkoutSetRepository extends JpaRepository<WorkoutSet, UUID> {
         @Param("userId") UUID userId, 
         @Param("currentDate") LocalDate currentDate
     );
+
+    @Query("SELECT ws FROM WorkoutSet ws JOIN ws.sessionExercise se JOIN ws.session s " +
+           "WHERE se.exercise.id = :exerciseId AND s.userId = :userId AND s.completedAt IS NOT NULL AND s.id <> :excludedSessionId " +
+           "ORDER BY s.performedOn DESC, ws.loggedAt ASC")
+    List<WorkoutSet> findCompletedSetsForExerciseExcludingSession(
+        @Param("exerciseId") UUID exerciseId,
+        @Param("userId") UUID userId,
+        @Param("excludedSessionId") UUID excludedSessionId
+    );
     
     @Query("SELECT ws FROM WorkoutSet ws JOIN ws.sessionExercise se JOIN ws.session s " +
            "WHERE se.exercise.id = :exerciseId AND s.userId = :userId AND s.completedAt IS NOT NULL " +

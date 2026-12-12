@@ -11,6 +11,7 @@ import {
   WorkoutSessionResponse, 
   DayExercise, 
   WorkoutSetResponse,
+  SetPerformanceStatus,
   Exercise,
   ExerciseSuggestionResponse,
   SessionExerciseRequest,
@@ -413,6 +414,14 @@ import { DayVolumeEntry } from '../../../../core/types/analytics.types';
                                     {{ set.repsCompleted }}
                                   }
                                   <span class="text-xs uppercase" [ngClass]="getPerfSubtextClass(set.performanceStatus)">reps</span>
+                                  @if (set.performanceStatus === 'SUSPICIOUS') {
+                                    <span class="ml-2 inline-flex items-center gap-1 text-[10px] uppercase font-bold text-amber-600 dark:text-amber-400 bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 rounded" title="Unusual value (>60% change)">
+                                      <svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                                      </svg>
+                                      Check Input
+                                    </span>
+                                  }
                                   @if (set.performanceStatus === 'CRITICAL') {
                                     <span class="ml-2 text-[10px] uppercase font-bold text-accent-neg bg-accent-neg/10 border border-accent-neg/20 px-1.5 py-0.5 rounded">Perf Drop</span>
                                   }
@@ -1557,6 +1566,26 @@ export class ActiveWorkoutComponent implements OnInit, OnDestroy {
         if (idx !== -1) {
           currentSets[idx] = updatedSet;
           this.loggedSets.set(currentSets);
+          const nextForm = this.forms.get(exId);
+          if (nextForm) {
+            const exerciseSets = this.getSetsForExercise(exId);
+            const isLastSet = exerciseSets.length > 0 && exerciseSets[exerciseSets.length - 1].id === updatedSet.id;
+            const oldDisplayWeight = this.getDisplayWeight(originalSet.weightKg, exId);
+            const currentFormWeight = nextForm.value.weightKg != null ? String(nextForm.value.weightKg) : '';
+            if (isLastSet || currentFormWeight === oldDisplayWeight) {
+              const updatedDisplayWeight = updatedSet.weightKg != null
+                ? (unit === 'lb'
+                    ? parseFloat((updatedSet.weightKg * 2.20462).toFixed(1)).toString()
+                    : updatedSet.weightKg.toString())
+                : '';
+              nextForm.patchValue({
+                weightKg: updatedDisplayWeight,
+                repsCompleted: updatedSet.repsCompleted ?? nextForm.value.repsCompleted,
+                repsCompletedRight: updatedSet.repsCompletedRight ?? nextForm.value.repsCompletedRight
+              });
+            }
+          }
+          this.refreshSessionSets();
         } else {
            this.loadWorkoutData();
         }
@@ -1774,10 +1803,10 @@ export class ActiveWorkoutComponent implements OnInit, OnDestroy {
                 this.exercises.set(sorted);
                 this.initForms(sorted);
                 
-                // Auto-collapse completed exercises on load
+                // Auto-collapse completed exercises on load unless a suspicious set needs review
                 sorted.forEach(ex => {
                   const setsLogged = this.getSetsForExercise(ex.id).length;
-                  if (setsLogged >= (ex.sets || 1)) {
+                  if (setsLogged >= (ex.sets || 1) && !this.hasSuspiciousSetForExercise(ex.id)) {
                     this.collapsedExercises.add(ex.id);
                   }
                 });
@@ -1935,6 +1964,12 @@ export class ActiveWorkoutComponent implements OnInit, OnDestroy {
     );
   }
 
+  hasSuspiciousSetForExercise(sessionExerciseId: string): boolean {
+    return this.getSetsForExercise(sessionExerciseId).some(
+      set => set.performanceStatus === 'SUSPICIOUS'
+    );
+  }
+
   getSuggestion(dayExerciseId: string) {
     return this.suggestions().get(dayExerciseId);
   }
@@ -1955,7 +1990,8 @@ export class ActiveWorkoutComponent implements OnInit, OnDestroy {
     return targetSet;
   }
 
-  getPerfContainerClass(status: 'GOOD' | 'WARNING' | 'CRITICAL' | 'WARMUP' | undefined): string {
+  getPerfContainerClass(status: SetPerformanceStatus | undefined): string {
+    if (status === 'SUSPICIOUS') return 'border-amber-500/50 bg-amber-500/10';
     if (status === 'CRITICAL') return 'border-accent-neg/50 bg-accent-neg/10';
     if (status === 'WARNING') return 'border-accent-pos/50 bg-accent-pos/10';
     if (status === 'WARMUP') return 'border-gray-300 dark:border-gray-600';
@@ -1963,7 +1999,8 @@ export class ActiveWorkoutComponent implements OnInit, OnDestroy {
     return 'border-gray-300 dark:border-gray-600';
   }
 
-  getPerfBadgeClass(status: 'GOOD' | 'WARNING' | 'CRITICAL' | 'WARMUP' | undefined): string {
+  getPerfBadgeClass(status: SetPerformanceStatus | undefined): string {
+    if (status === 'SUSPICIOUS') return 'bg-amber-500/20 text-amber-600 dark:text-amber-400 border-amber-500/30';
     if (status === 'CRITICAL') return 'bg-accent-neg/20 text-accent-neg border-accent-neg/30';
     if (status === 'WARNING') return 'bg-accent-pos/20 text-accent-pos border-accent-pos/30';
     if (status === 'WARMUP') return 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400 border-gray-300 dark:border-gray-600';
@@ -1971,7 +2008,8 @@ export class ActiveWorkoutComponent implements OnInit, OnDestroy {
     return 'bg-gray-200 dark:bg-gray-700 text-gray-800 dark:text-gray-200 border-gray-300 dark:border-gray-600';
   }
 
-  getPerfTextClass(status: 'GOOD' | 'WARNING' | 'CRITICAL' | 'WARMUP' | undefined): string {
+  getPerfTextClass(status: SetPerformanceStatus | undefined): string {
+    if (status === 'SUSPICIOUS') return 'text-amber-600 dark:text-amber-400';
     if (status === 'CRITICAL') return 'text-accent-neg';
     if (status === 'WARNING') return 'text-accent-pos';
     if (status === 'WARMUP') return 'text-gray-600 dark:text-gray-400 font-medium';
@@ -1979,7 +2017,8 @@ export class ActiveWorkoutComponent implements OnInit, OnDestroy {
     return 'text-gray-800 dark:text-gray-200';
   }
 
-  getPerfSubtextClass(status: 'GOOD' | 'WARNING' | 'CRITICAL' | 'WARMUP' | undefined): string {
+  getPerfSubtextClass(status: SetPerformanceStatus | undefined): string {
+    if (status === 'SUSPICIOUS') return 'text-amber-600/70 dark:text-amber-400/70';
     if (status === 'CRITICAL') return 'text-accent-neg/70';
     if (status === 'WARNING') return 'text-accent-pos/70';
     if (status === 'WARMUP') return 'text-gray-400 dark:text-gray-500';
@@ -2109,6 +2148,9 @@ export class ActiveWorkoutComponent implements OnInit, OnDestroy {
     this.workoutService.logSet(id, request).subscribe({
       next: (newSet) => {
         this.loggedSets.update(sets => [...sets, newSet]);
+        if (currentSets.length > 0) {
+          this.refreshSessionSets();
+        }
         this.isLoggingExercise.update(set => {
           const next = new Set(set);
           next.delete(ex.id);
@@ -2134,10 +2176,20 @@ export class ActiveWorkoutComponent implements OnInit, OnDestroy {
       this.workoutService.deleteSet(setId).subscribe({
         next: () => {
           this.loggedSets.update(sets => sets.filter(s => s.id !== setId));
+          this.refreshSessionSets();
         },
         error: (err) => console.error('Error deleting set', err)
       });
     }
+  }
+
+  private refreshSessionSets(): void {
+    const id = this.sessionId();
+    if (!id) return;
+    this.workoutService.getSets(id).subscribe({
+      next: (sets) => this.loggedSets.set(sets),
+      error: (err) => console.error('Failed to refresh session sets', err)
+    });
   }
 
   uncompleteWorkout() {
@@ -2164,7 +2216,16 @@ export class ActiveWorkoutComponent implements OnInit, OnDestroy {
     const id = this.sessionId();
     if (!id) return;
 
-    if (confirm('Are you sure you are done? This will finalize the workout and update analytics.')) {
+    const suspiciousSets = this.loggedSets().filter(s => s.performanceStatus === 'SUSPICIOUS');
+    let confirmMessage = 'Are you sure you are done? This will finalize the workout and update analytics.';
+    if (suspiciousSets.length > 0) {
+      const exerciseNames = [...new Set(
+        suspiciousSets.map(s => this.exercises().find(e => e.id === s.sessionExerciseId)?.exerciseName || 'Exercise')
+      )].join(', ');
+      confirmMessage = `Warning: ${suspiciousSets.length} set(s) have unusual values (Check Input) in: ${exerciseNames}.\n\nAre you sure you want to finish the workout without editing them?`;
+    }
+
+    if (confirm(confirmMessage)) {
       this.isCompleting.set(true);
       // Ensure notes are saved before completing if changed
       this.saveNotes();

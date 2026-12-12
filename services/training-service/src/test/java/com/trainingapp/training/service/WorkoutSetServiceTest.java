@@ -335,4 +335,164 @@ class WorkoutSetServiceTest {
         // Limiting side is 15 reps, which matches existing 80kg x 15 reps in bucket 11-15, so isNewPr is false
         assertThat(response.isNewPr()).isFalse();
     }
+
+    private WorkoutSet buildSet(WorkoutSession targetSession, SessionExercise targetExercise, int setNumber, int reps, double weightKg) {
+        WorkoutSet ws = new WorkoutSet();
+        ReflectionTestUtils.setField(ws, "id", UUID.randomUUID());
+        ws.setSession(targetSession);
+        ws.setSessionExercise(targetExercise);
+        ws.setSetNumber(setNumber);
+        ws.setRepsCompleted(reps);
+        ws.setWeightKg(BigDecimal.valueOf(weightKg));
+        ws.setLoggedAt(java.time.Instant.now());
+        return ws;
+    }
+
+    @Test
+    void logSet_ReturnsSuspiciousAndSuppressesPr_WhenWeightSpikesOver60PercentOnSet2() {
+        sessionExercise.setReps(8);
+        sessionExercise.setRepsMax(12);
+        sessionExercise.setAmrap(false);
+
+        WorkoutSet set1 = buildSet(session, sessionExercise, 1, 10, 20.0);
+        WorkoutSet set2 = buildSet(session, sessionExercise, 2, 10, 200.0);
+
+        WorkoutSetRequest request = new WorkoutSetRequest(sessionExerciseId, 2, 10, null, BigDecimal.valueOf(200.0));
+
+        when(sessionRepository.findByIdAndUserId(sessionId, userId)).thenReturn(Optional.of(session));
+        when(sessionExerciseRepository.findById(sessionExerciseId)).thenReturn(Optional.of(sessionExercise));
+        when(setRepository.save(any(WorkoutSet.class))).thenReturn(set2);
+        when(setRepository.findBySessionIdOrderByLoggedAtAsc(sessionId)).thenReturn(java.util.List.of(set1, set2));
+
+        WorkoutSetResponse logged = setService.logSet(sessionId, userId, request);
+
+        assertThat(logged.performanceStatus()).isEqualTo("SUSPICIOUS");
+        assertThat(logged.isNewPr()).isFalse();
+
+        java.util.List<WorkoutSetResponse> sessionSets = setService.getSetsForSession(sessionId, userId);
+        assertThat(sessionSets).hasSize(2);
+        assertThat(sessionSets.get(0).performanceStatus()).isEqualTo("GOOD");
+        assertThat(sessionSets.get(1).performanceStatus()).isEqualTo("SUSPICIOUS");
+        assertThat(sessionSets.get(1).isNewPr()).isFalse();
+    }
+
+    @Test
+    void logSet_ReturnsSuspiciousOnSet1_WhenHistoricalReferenceDiffersOver60Percent() {
+        sessionExercise.setReps(8);
+        sessionExercise.setRepsMax(12);
+        sessionExercise.setAmrap(false);
+
+        WorkoutSession prevSession = new WorkoutSession();
+        ReflectionTestUtils.setField(prevSession, "id", UUID.randomUUID());
+        prevSession.setUserId(userId);
+        prevSession.setCompletedAt(java.time.Instant.now().minusSeconds(86400));
+
+        SessionExercise prevSe = new SessionExercise();
+        ReflectionTestUtils.setField(prevSe, "id", UUID.randomUUID());
+        prevSe.setSession(prevSession);
+        prevSe.setExercise(exercise);
+
+        WorkoutSet historicalSet = buildSet(prevSession, prevSe, 1, 10, 20.0);
+        WorkoutSet typoSet1 = buildSet(session, sessionExercise, 1, 10, 200.0);
+        WorkoutSet normalSet2 = buildSet(session, sessionExercise, 2, 10, 20.0);
+
+        WorkoutSetRequest request = new WorkoutSetRequest(sessionExerciseId, 1, 10, null, BigDecimal.valueOf(200.0));
+
+        when(sessionRepository.findByIdAndUserId(sessionId, userId)).thenReturn(Optional.of(session));
+        when(sessionExerciseRepository.findById(sessionExerciseId)).thenReturn(Optional.of(sessionExercise));
+        when(setRepository.save(any(WorkoutSet.class))).thenReturn(typoSet1);
+        when(setRepository.findCompletedSetsForExerciseExcludingSession(exercise.getId(), userId, sessionId))
+            .thenReturn(java.util.List.of(historicalSet));
+        when(setRepository.findBySessionIdOrderByLoggedAtAsc(sessionId))
+            .thenReturn(java.util.List.of(typoSet1));
+
+        WorkoutSetResponse set1Response = setService.logSet(sessionId, userId, request);
+        assertThat(set1Response.performanceStatus()).isEqualTo("SUSPICIOUS");
+        assertThat(set1Response.isNewPr()).isFalse();
+
+        when(setRepository.findBySessionIdOrderByLoggedAtAsc(sessionId))
+            .thenReturn(java.util.List.of(typoSet1, normalSet2));
+
+        java.util.List<WorkoutSetResponse> allResponses = setService.getSetsForSession(sessionId, userId);
+        assertThat(allResponses).hasSize(2);
+        assertThat(allResponses.get(0).performanceStatus()).isEqualTo("SUSPICIOUS");
+        assertThat(allResponses.get(0).isNewPr()).isFalse();
+        assertThat(allResponses.get(1).performanceStatus()).isEqualTo("GOOD");
+    }
+
+    @Test
+    void logSet_ReturnsSuspiciousInsteadOfCritical_WhenWeightDropsOver60Percent() {
+        sessionExercise.setReps(8);
+        sessionExercise.setRepsMax(12);
+        sessionExercise.setAmrap(false);
+
+        WorkoutSet set1 = buildSet(session, sessionExercise, 1, 10, 20.0);
+        WorkoutSet set2 = buildSet(session, sessionExercise, 2, 10, 2.0);
+
+        WorkoutSetRequest request = new WorkoutSetRequest(sessionExerciseId, 2, 10, null, BigDecimal.valueOf(2.0));
+
+        when(sessionRepository.findByIdAndUserId(sessionId, userId)).thenReturn(Optional.of(session));
+        when(sessionExerciseRepository.findById(sessionExerciseId)).thenReturn(Optional.of(sessionExercise));
+        when(setRepository.save(any(WorkoutSet.class))).thenReturn(set2);
+        when(setRepository.findBySessionIdOrderByLoggedAtAsc(sessionId)).thenReturn(java.util.List.of(set1, set2));
+
+        WorkoutSetResponse response = setService.logSet(sessionId, userId, request);
+
+        assertThat(response.performanceStatus()).isEqualTo("SUSPICIOUS");
+        assertThat(response.isNewPr()).isFalse();
+    }
+
+    @Test
+    void getSetsForSession_ReturnsGoodForBothSets_WhenTwoConsistentSetsConfirmLargeJumpOverHistory() {
+        sessionExercise.setReps(8);
+        sessionExercise.setRepsMax(12);
+        sessionExercise.setAmrap(false);
+
+        WorkoutSession prevSession = new WorkoutSession();
+        ReflectionTestUtils.setField(prevSession, "id", UUID.randomUUID());
+        prevSession.setUserId(userId);
+        prevSession.setCompletedAt(java.time.Instant.now().minusSeconds(86400));
+
+        SessionExercise prevSe = new SessionExercise();
+        ReflectionTestUtils.setField(prevSe, "id", UUID.randomUUID());
+        prevSe.setSession(prevSession);
+        prevSe.setExercise(exercise);
+
+        WorkoutSet historicalSet = buildSet(prevSession, prevSe, 1, 10, 10.0);
+        WorkoutSet set1 = buildSet(session, sessionExercise, 1, 10, 20.0);
+        WorkoutSet set2 = buildSet(session, sessionExercise, 2, 10, 20.0);
+
+        when(sessionRepository.findByIdAndUserId(sessionId, userId)).thenReturn(Optional.of(session));
+        when(setRepository.findCompletedSetsForExerciseExcludingSession(exercise.getId(), userId, sessionId))
+            .thenReturn(java.util.List.of(historicalSet));
+        when(setRepository.findBySessionIdOrderByLoggedAtAsc(sessionId)).thenReturn(java.util.List.of(set1, set2));
+
+        java.util.List<WorkoutSetResponse> responses = setService.getSetsForSession(sessionId, userId);
+
+        assertThat(responses).hasSize(2);
+        assertThat(responses.get(0).performanceStatus()).isEqualTo("GOOD");
+        assertThat(responses.get(1).performanceStatus()).isEqualTo("GOOD");
+    }
+
+    @Test
+    void getSetsForSession_FlagsOnlyOutlierInThreeSetSession_WithoutCollateralPerfDrop() {
+        sessionExercise.setReps(8);
+        sessionExercise.setRepsMax(12);
+        sessionExercise.setAmrap(false);
+
+        WorkoutSet set1 = buildSet(session, sessionExercise, 1, 10, 20.0);
+        WorkoutSet set2 = buildSet(session, sessionExercise, 2, 10, 200.0);
+        WorkoutSet set3 = buildSet(session, sessionExercise, 3, 9, 20.0);
+
+        when(sessionRepository.findByIdAndUserId(sessionId, userId)).thenReturn(Optional.of(session));
+        when(setRepository.findBySessionIdOrderByLoggedAtAsc(sessionId)).thenReturn(java.util.List.of(set1, set2, set3));
+
+        java.util.List<WorkoutSetResponse> responses = setService.getSetsForSession(sessionId, userId);
+
+        assertThat(responses).hasSize(3);
+        assertThat(responses.get(0).performanceStatus()).isEqualTo("GOOD");
+        assertThat(responses.get(1).performanceStatus()).isEqualTo("SUSPICIOUS");
+        assertThat(responses.get(1).isNewPr()).isFalse();
+        assertThat(responses.get(2).performanceStatus()).isEqualTo("GOOD");
+    }
 }

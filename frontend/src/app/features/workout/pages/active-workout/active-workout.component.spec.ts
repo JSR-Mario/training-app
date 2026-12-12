@@ -453,6 +453,136 @@ describe('ActiveWorkoutComponent', () => {
       expect(nextSetSuggestion?.reps).toBe(11);
     });
   });
+
+  describe('SUSPICIOUS set warnings and sibling sync', () => {
+    const ex1: DayExercise = {
+      id: 'ex1', exerciseName: 'Lateral Raise', sets: 3, reps: 10, sortOrder: 0,
+      exerciseId: 'e1', repsMax: 12, isAmrap: false, unilateral: false, isBodyweight: false
+    };
+
+    beforeEach(() => {
+      component.sessionId.set('test-id');
+      component.session.set({
+        id: 'test-id',
+        dayTemplateId: 'dt-1',
+        dayTemplateName: 'Push Day',
+        performedOn: '2026-01-01',
+        weekNumber: 1,
+        durationSeconds: 0,
+        startedAt: '2026-01-01T00:00:00Z',
+        completedAt: null,
+        notes: ''
+      });
+      component.exercises.set([ex1]);
+      component.initForms([ex1]);
+    });
+
+    it('returns amber styling classes and detects suspicious sets for an exercise', () => {
+      expect(component.getPerfContainerClass('SUSPICIOUS')).toContain('border-amber-500');
+      expect(component.getPerfBadgeClass('SUSPICIOUS')).toContain('bg-amber-500');
+      expect(component.getPerfTextClass('SUSPICIOUS')).toContain('text-amber-600');
+      expect(component.getPerfSubtextClass('SUSPICIOUS')).toContain('text-amber-600');
+
+      const set1: WorkoutSetResponse = {
+        id: 's1', sessionId: 'test-id', sessionExerciseId: 'ex1', setNumber: 1, weightKg: 20,
+        repsCompleted: 10, loggedAt: '2026-01-01T00:01:00Z', performanceStatus: 'GOOD', isNewPr: false
+      };
+      const set2: WorkoutSetResponse = {
+        id: 's2', sessionId: 'test-id', sessionExerciseId: 'ex1', setNumber: 2, weightKg: 200,
+        repsCompleted: 10, loggedAt: '2026-01-01T00:02:00Z', performanceStatus: 'SUSPICIOUS', isNewPr: false
+      };
+
+      component.loggedSets.set([set1]);
+      expect(component.hasSuspiciousSetForExercise('ex1')).toBeFalse();
+
+      component.loggedSets.set([set1, set2]);
+      expect(component.hasSuspiciousSetForExercise('ex1')).toBeTrue();
+    });
+
+    it('refreshes session sets after logging a subsequent set', () => {
+      const workoutService = TestBed.inject(WorkoutService);
+      const set1: WorkoutSetResponse = {
+        id: 's1', sessionId: 'test-id', sessionExerciseId: 'ex1', setNumber: 1, weightKg: 20,
+        repsCompleted: 10, loggedAt: '2026-01-01T00:01:00Z', performanceStatus: 'GOOD', isNewPr: false
+      };
+      const set2: WorkoutSetResponse = {
+        id: 's2', sessionId: 'test-id', sessionExerciseId: 'ex1', setNumber: 2, weightKg: 200,
+        repsCompleted: 10, loggedAt: '2026-01-01T00:02:00Z', performanceStatus: 'SUSPICIOUS', isNewPr: false
+      };
+
+      component.loggedSets.set([set1]);
+      component.getForm('ex1').patchValue({ weightKg: 200, repsCompleted: 10 });
+      (workoutService.logSet as jasmine.Spy).and.returnValue(of(set2));
+      (workoutService.getSets as jasmine.Spy).and.returnValue(of([set1, set2]));
+      (workoutService.getSets as jasmine.Spy).calls.reset();
+
+      component.logSet(ex1);
+
+      expect(workoutService.getSets).toHaveBeenCalledWith('test-id');
+      expect(component.loggedSets().length).toBe(2);
+    });
+
+    it('syncs Next Set form and refreshes session sets after editing a typo set', () => {
+      const workoutService = TestBed.inject(WorkoutService);
+      const typoSet: WorkoutSetResponse = {
+        id: 's1', sessionId: 'test-id', sessionExerciseId: 'ex1', setNumber: 1, weightKg: 200,
+        repsCompleted: 10, loggedAt: '2026-01-01T00:01:00Z', performanceStatus: 'SUSPICIOUS', isNewPr: false
+      };
+      const fixedSet: WorkoutSetResponse = {
+        ...typoSet, weightKg: 20, performanceStatus: 'GOOD'
+      };
+
+      component.loggedSets.set([typoSet]);
+      component.getForm('ex1').patchValue({ weightKg: '200', repsCompleted: 10 });
+      component.startEditSet(typoSet, 'ex1');
+      component.editSetForm.patchValue({ weightKg: 20, repsCompleted: 10 });
+
+      (workoutService.updateSet as jasmine.Spy).and.returnValue(of(fixedSet));
+      (workoutService.getSets as jasmine.Spy).and.returnValue(of([fixedSet]));
+      (workoutService.getSets as jasmine.Spy).calls.reset();
+
+      component.saveEditSet('ex1');
+
+      expect(workoutService.getSets).toHaveBeenCalledWith('test-id');
+      expect(component.getForm('ex1').value.weightKg).toBe('20');
+    });
+
+    it('refreshes session sets after deleting a set', () => {
+      const workoutService = TestBed.inject(WorkoutService);
+      spyOn(window, 'confirm').and.returnValue(true);
+
+      const set1: WorkoutSetResponse = {
+        id: 's1', sessionId: 'test-id', sessionExerciseId: 'ex1', setNumber: 1, weightKg: 20,
+        repsCompleted: 10, loggedAt: '2026-01-01T00:01:00Z', performanceStatus: 'GOOD', isNewPr: false
+      };
+      component.loggedSets.set([set1]);
+      (workoutService.deleteSet as jasmine.Spy).and.returnValue(of(undefined));
+      (workoutService.getSets as jasmine.Spy).and.returnValue(of([]));
+      (workoutService.getSets as jasmine.Spy).calls.reset();
+
+      component.deleteSet('s1');
+
+      expect(workoutService.getSets).toHaveBeenCalledWith('test-id');
+    });
+
+    it('warns in completeWorkout confirm dialog when suspicious sets remain', () => {
+      const workoutService = TestBed.inject(WorkoutService);
+      const confirmSpy = spyOn(window, 'confirm').and.returnValue(false);
+      const suspiciousSet: WorkoutSetResponse = {
+        id: 's2', sessionId: 'test-id', sessionExerciseId: 'ex1', setNumber: 2, weightKg: 200,
+        repsCompleted: 10, loggedAt: '2026-01-01T00:02:00Z', performanceStatus: 'SUSPICIOUS', isNewPr: false
+      };
+      component.loggedSets.set([suspiciousSet]);
+
+      component.completeWorkout();
+
+      expect(confirmSpy).toHaveBeenCalled();
+      const message = confirmSpy.calls.mostRecent().args[0];
+      expect(message).toContain('Check Input');
+      expect(message).toContain('Lateral Raise');
+      expect(workoutService.completeSession).not.toHaveBeenCalled();
+    });
+  });
 });
 
 
