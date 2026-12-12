@@ -1013,7 +1013,7 @@
             "uid": "Prometheus"
           },
           "editorMode": "code",
-          "expr": "100 - (avg(rate(node_cpu_seconds_total{mode=\"idle\"}[1m])) * 100)",
+          "expr": "100 - (avg(rate(node_cpu_seconds_total{mode=\"idle\"}[2m])) * 100)",
           "legendFormat": "CPU Used",
           "range": true,
           "refId": "A"

@@ -17,6 +17,7 @@ jobs:
     outputs:
       matrix: ${{ steps.set-matrix.outputs.matrix }}
       has-services: ${{ steps.set-matrix.outputs.has-services }}
+      has-observability: ${{ steps.set-matrix.outputs.has-observability }}
       should-deploy: ${{ steps.set-matrix.outputs.should-deploy }}
     steps:
       - name: Checkout repository
@@ -44,6 +45,8 @@ jobs:
               - 'docker-compose.yml'
               - 'Caddyfile'
               - '.env.example'
+            observability:
+              - 'docs/observability/**'
 
       - name: Build matrix
         id: set-matrix
@@ -52,6 +55,13 @@ jobs:
           MANUAL="${{ github.event_name == 'workflow_dispatch' }}"
           COMMON="${{ steps.filter.outputs.common }}"
           INFRA="${{ steps.filter.outputs.infra }}"
+          OBSERVABILITY="${{ steps.filter.outputs.observability }}"
+
+          if [ "$MANUAL" = "true" ] || [ "$OBSERVABILITY" = "true" ]; then
+            echo "has-observability=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has-observability=false" >> "$GITHUB_OUTPUT"
+          fi
 
           SERVICES=()
 
@@ -84,7 +94,7 @@ jobs:
           else
             echo "matrix={\"service\":[]}" >> "$GITHUB_OUTPUT"
             echo "has-services=false" >> "$GITHUB_OUTPUT"
-            if [ "$INFRA" = "true" ]; then
+            if [ "$INFRA" = "true" ] || [ "$OBSERVABILITY" = "true" ]; then
               echo "should-deploy=true" >> "$GITHUB_OUTPUT"
             else
               echo "should-deploy=false" >> "$GITHUB_OUTPUT"
@@ -147,4 +157,7 @@ jobs:
           git reset --hard origin/main
           docker compose pull
           docker compose up -d --wait
+          if [ "${{ needs.detect-changes.outputs.has-observability }}" = "true" ]; then
+            docker compose up -d --force-recreate --no-deps prometheus grafana
+          fi
           docker image prune -f
