@@ -213,10 +213,26 @@ describe('WorkoutService', () => {
     req.flush({});
   });
 
-  it('should remove a session exercise with saveToDayTemplate query parameter', () => {
+  it('should remove a session exercise with saveToDayTemplate and removeFromOtherDays query parameters', () => {
     service.removeSessionExercise('123', 'ex-1', true).subscribe();
 
-    const req = httpMock.expectOne('/api/v1/training/sessions/123/exercises/ex-1?saveToDayTemplate=true');
+    const req = httpMock.expectOne('/api/v1/training/sessions/123/exercises/ex-1?saveToDayTemplate=true&removeFromOtherDays=false');
+    expect(req.request.method).toBe('DELETE');
+    req.flush(null);
+  });
+
+  it('should remove a session exercise with both permanent options enabled', () => {
+    service.removeSessionExercise('123', 'ex-1', true, true).subscribe();
+
+    const req = httpMock.expectOne('/api/v1/training/sessions/123/exercises/ex-1?saveToDayTemplate=true&removeFromOtherDays=true');
+    expect(req.request.method).toBe('DELETE');
+    req.flush(null);
+  });
+
+  it('should default saveToDayTemplate and removeFromOtherDays to false', () => {
+    service.removeSessionExercise('123', 'ex-1').subscribe();
+
+    const req = httpMock.expectOne('/api/v1/training/sessions/123/exercises/ex-1?saveToDayTemplate=false&removeFromOtherDays=false');
     expect(req.request.method).toBe('DELETE');
     req.flush(null);
   });

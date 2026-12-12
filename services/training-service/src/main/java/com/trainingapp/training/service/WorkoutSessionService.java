@@ -905,12 +905,26 @@ public class WorkoutSessionService {
 
     @Transactional
     public void removeSessionExercise(UUID sessionId, UUID userId, UUID sessionExerciseId) {
-        removeSessionExercise(sessionId, userId, sessionExerciseId, false);
+        removeSessionExercise(sessionId, userId, sessionExerciseId, false, false);
     }
 
     @Transactional
     public void removeSessionExercise(UUID sessionId, UUID userId, UUID sessionExerciseId, boolean saveToDayTemplate) {
+        removeSessionExercise(sessionId, userId, sessionExerciseId, saveToDayTemplate, false);
+    }
+
+    @Transactional
+    public void removeSessionExercise(
+            UUID sessionId,
+            UUID userId,
+            UUID sessionExerciseId,
+            boolean saveToDayTemplate,
+            boolean removeFromOtherDays) {
         WorkoutSession session = getSessionEntity(sessionId, userId);
+        if (session.getCompletedAt() != null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot modify a completed session");
+        }
+
         SessionExercise se = sessionExerciseRepository.findById(sessionExerciseId)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Session exercise not found"));
         
@@ -930,17 +944,28 @@ public class WorkoutSessionService {
         ratingRepository.deleteBySessionIdAndSessionExerciseId(session.getId(), se.getId());
         sessionExerciseRepository.delete(se);
 
-        if (saveToDayTemplate && session.getDayTemplate() != null) {
+        if ((saveToDayTemplate || removeFromOtherDays) && session.getDayTemplate() != null && exercise != null) {
             DayTemplate dayTemplate = session.getDayTemplate();
             if (dayTemplate.getWeekTemplate() != null &&
                 dayTemplate.getWeekTemplate().getProgram() != null &&
                 dayTemplate.getWeekTemplate().getProgram().getUserId().equals(userId)) {
 
-                List<DayExercise> dayExercises = dayExerciseRepository.findByDayTemplateIdOrderBySortOrderAsc(dayTemplate.getId());
-                for (DayExercise de : dayExercises) {
-                    if (de.getExercise().getId().equals(exercise.getId())) {
-                        dayExerciseRepository.delete(de);
-                        break;
+                if (saveToDayTemplate) {
+                    List<DayExercise> dayExercises = dayExerciseRepository.findByDayTemplateIdOrderBySortOrderAsc(dayTemplate.getId());
+                    for (DayExercise de : dayExercises) {
+                        if (de.getExercise().getId().equals(exercise.getId())) {
+                            dayExerciseRepository.delete(de);
+                            break;
+                        }
+                    }
+                }
+
+                UUID programId = dayTemplate.getWeekTemplate().getProgram().getId();
+                if (removeFromOtherDays && programId != null) {
+                    List<DayExercise> otherDayExercises = dayExerciseRepository
+                        .findByProgramIdAndDayTemplateIdNotAndExerciseId(programId, dayTemplate.getId(), exercise.getId());
+                    if (!otherDayExercises.isEmpty()) {
+                        dayExerciseRepository.deleteAll(otherDayExercises);
                     }
                 }
             }

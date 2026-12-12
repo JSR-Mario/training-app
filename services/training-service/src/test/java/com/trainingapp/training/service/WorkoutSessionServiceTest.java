@@ -1618,4 +1618,103 @@ class WorkoutSessionServiceTest {
         verify(sessionExerciseRepository).delete(se);
         verify(dayExerciseRepository).delete(de);
     }
+
+    @Test
+    void removeSessionExercise_WithRemoveFromOtherDays_DeletesFromCurrentAndOtherProgramDays() {
+        UUID sessionId = UUID.randomUUID();
+        UUID sessionExerciseId = UUID.randomUUID();
+        UUID exerciseId = UUID.randomUUID();
+        UUID programId = dayTemplate.getWeekTemplate().getProgram().getId();
+
+        WorkoutSession session = new WorkoutSession();
+        ReflectionTestUtils.setField(session, "id", sessionId);
+        session.setDayTemplate(dayTemplate);
+
+        com.trainingapp.training.domain.Exercise ex = new com.trainingapp.training.domain.Exercise();
+        ReflectionTestUtils.setField(ex, "id", exerciseId);
+
+        com.trainingapp.training.domain.SessionExercise se = new com.trainingapp.training.domain.SessionExercise();
+        ReflectionTestUtils.setField(se, "id", sessionExerciseId);
+        se.setSession(session);
+        se.setExercise(ex);
+
+        com.trainingapp.training.domain.DayExercise currentDe = new com.trainingapp.training.domain.DayExercise();
+        ReflectionTestUtils.setField(currentDe, "id", UUID.randomUUID());
+        currentDe.setDayTemplate(dayTemplate);
+        currentDe.setExercise(ex);
+
+        DayTemplate otherDay = new DayTemplate();
+        ReflectionTestUtils.setField(otherDay, "id", UUID.randomUUID());
+        otherDay.setName("Push B");
+        otherDay.setWeekTemplate(dayTemplate.getWeekTemplate());
+
+        com.trainingapp.training.domain.DayExercise otherDe = new com.trainingapp.training.domain.DayExercise();
+        ReflectionTestUtils.setField(otherDe, "id", UUID.randomUUID());
+        otherDe.setDayTemplate(otherDay);
+        otherDe.setExercise(ex);
+
+        when(sessionRepository.findByIdAndUserId(sessionId, userId)).thenReturn(Optional.of(session));
+        when(sessionExerciseRepository.findById(sessionExerciseId)).thenReturn(Optional.of(se));
+        when(setRepository.findBySessionIdOrderByLoggedAtAsc(sessionId)).thenReturn(Collections.emptyList());
+        when(dayExerciseRepository.findByDayTemplateIdOrderBySortOrderAsc(dayTemplateId)).thenReturn(List.of(currentDe));
+        when(dayExerciseRepository.findByProgramIdAndDayTemplateIdNotAndExerciseId(programId, dayTemplateId, exerciseId))
+            .thenReturn(List.of(otherDe));
+
+        sessionService.removeSessionExercise(sessionId, userId, sessionExerciseId, true, true);
+
+        verify(ratingRepository).deleteBySessionIdAndSessionExerciseId(sessionId, sessionExerciseId);
+        verify(sessionExerciseRepository).delete(se);
+        verify(dayExerciseRepository).delete(currentDe);
+        verify(dayExerciseRepository).deleteAll(List.of(otherDe));
+    }
+
+    @Test
+    void removeSessionExercise_CompletedSession_ThrowsBadRequest() {
+        UUID sessionId = UUID.randomUUID();
+        UUID sessionExerciseId = UUID.randomUUID();
+
+        WorkoutSession session = new WorkoutSession();
+        ReflectionTestUtils.setField(session, "id", sessionId);
+        session.setCompletedAt(java.time.Instant.now());
+
+        when(sessionRepository.findByIdAndUserId(sessionId, userId)).thenReturn(Optional.of(session));
+
+        assertThatThrownBy(() -> sessionService.removeSessionExercise(sessionId, userId, sessionExerciseId, false, false))
+            .isInstanceOf(ResponseStatusException.class)
+            .hasMessageContaining("Cannot modify a completed session");
+
+        verify(sessionExerciseRepository, never()).delete(any());
+        verify(dayExerciseRepository, never()).delete(any());
+        verify(dayExerciseRepository, never()).deleteAll(any());
+    }
+
+    @Test
+    void removeSessionExercise_WhenNotProgramOwner_DoesNotModifyDayTemplates() {
+        UUID sessionId = UUID.randomUUID();
+        UUID sessionExerciseId = UUID.randomUUID();
+
+        dayTemplate.getWeekTemplate().getProgram().setUserId(UUID.randomUUID());
+
+        WorkoutSession session = new WorkoutSession();
+        ReflectionTestUtils.setField(session, "id", sessionId);
+        session.setDayTemplate(dayTemplate);
+
+        com.trainingapp.training.domain.Exercise ex = new com.trainingapp.training.domain.Exercise();
+        ReflectionTestUtils.setField(ex, "id", UUID.randomUUID());
+
+        com.trainingapp.training.domain.SessionExercise se = new com.trainingapp.training.domain.SessionExercise();
+        ReflectionTestUtils.setField(se, "id", sessionExerciseId);
+        se.setSession(session);
+        se.setExercise(ex);
+
+        when(sessionRepository.findByIdAndUserId(sessionId, userId)).thenReturn(Optional.of(session));
+        when(sessionExerciseRepository.findById(sessionExerciseId)).thenReturn(Optional.of(se));
+        when(setRepository.findBySessionIdOrderByLoggedAtAsc(sessionId)).thenReturn(Collections.emptyList());
+
+        sessionService.removeSessionExercise(sessionId, userId, sessionExerciseId, true, true);
+
+        verify(sessionExerciseRepository).delete(se);
+        verify(dayExerciseRepository, never()).delete(any());
+        verify(dayExerciseRepository, never()).deleteAll(any());
+    }
 }
