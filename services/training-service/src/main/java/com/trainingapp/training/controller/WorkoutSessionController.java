@@ -93,10 +93,12 @@ public class WorkoutSessionController {
 
     @DeleteMapping("/{id}/exercises/{sessionExerciseId}")
     public ResponseEntity<Void> removeSessionExercise(
-            @PathVariable UUID id, 
+            @PathVariable UUID id,
             @PathVariable UUID sessionExerciseId,
-            @RequestParam(required = false, defaultValue = "false") boolean saveToDayTemplate) {
-        sessionService.removeSessionExercise(id, UserContext.getCurrentUserId(), sessionExerciseId, saveToDayTemplate);
+            @RequestParam(required = false, defaultValue = "false") boolean saveToDayTemplate,
+            @RequestParam(required = false, defaultValue = "false") boolean removeFromOtherDays) {
+        sessionService.removeSessionExercise(
+                id, UserContext.getCurrentUserId(), sessionExerciseId, saveToDayTemplate, removeFromOtherDays);
         return ResponseEntity.noContent().build();
     }
 

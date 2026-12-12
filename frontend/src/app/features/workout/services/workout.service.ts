@@ -106,9 +106,17 @@ export class WorkoutService {
     return this.http.post<SessionExerciseResponse>(`${this.baseUrl}/sessions/${sessionId}/exercises`, request);
   }
 
-  removeSessionExercise(sessionId: string, sessionExerciseId: string, saveToDayTemplate = false): Observable<void> {
+  removeSessionExercise(
+    sessionId: string,
+    sessionExerciseId: string,
+    saveToDayTemplate = false,
+    removeFromOtherDays = false
+  ): Observable<void> {
     return this.http.delete<void>(`${this.baseUrl}/sessions/${sessionId}/exercises/${sessionExerciseId}`, {
-      params: { saveToDayTemplate: saveToDayTemplate.toString() }
+      params: {
+        saveToDayTemplate: saveToDayTemplate.toString(),
+        removeFromOtherDays: removeFromOtherDays.toString()
+      }
     });
   }
 

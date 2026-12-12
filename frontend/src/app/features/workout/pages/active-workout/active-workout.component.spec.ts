@@ -365,6 +365,29 @@ describe('ActiveWorkoutComponent', () => {
       expect(workoutSpy).toHaveBeenCalled();
     });
 
+    it('should default both permanent remove toggles to false when prompting removal', () => {
+      component.confirmRemoveSaveToDayTemplate.set(true);
+      component.confirmRemoveFromOtherDays.set(true);
+
+      component.promptRemoveExercise('se-1');
+
+      expect(component.confirmRemoveExerciseId()).toBe('se-1');
+      expect(component.confirmRemoveSaveToDayTemplate()).toBeFalse();
+      expect(component.confirmRemoveFromOtherDays()).toBeFalse();
+    });
+
+    it('should synchronize permanent remove toggles when enabling other days or disabling current day', () => {
+      component.promptRemoveExercise('se-1');
+
+      component.onToggleRemoveFromOtherDays(true);
+      expect(component.confirmRemoveFromOtherDays()).toBeTrue();
+      expect(component.confirmRemoveSaveToDayTemplate()).toBeTrue();
+
+      component.onToggleRemoveSaveToDayTemplate(false);
+      expect(component.confirmRemoveSaveToDayTemplate()).toBeFalse();
+      expect(component.confirmRemoveFromOtherDays()).toBeFalse();
+    });
+
     it('should remove exercise from workout and reload data', () => {
       const workoutSpy = spyOn(component, 'loadWorkoutData');
       const workoutService = TestBed.inject(WorkoutService);
@@ -372,9 +395,26 @@ describe('ActiveWorkoutComponent', () => {
 
       component.sessionId.set('test-id');
       component.confirmRemoveSaveToDayTemplate.set(true);
+      component.confirmRemoveFromOtherDays.set(false);
       component.confirmRemoveExercise('se-1');
 
-      expect(workoutService.removeSessionExercise).toHaveBeenCalledWith('test-id', 'se-1', true);
+      expect(workoutService.removeSessionExercise).toHaveBeenCalledWith('test-id', 'se-1', true, false);
+      expect(workoutSpy).toHaveBeenCalled();
+    });
+
+    it('should pass removeFromOtherDays true when both permanent toggles are enabled', () => {
+      const workoutSpy = spyOn(component, 'loadWorkoutData');
+      const workoutService = TestBed.inject(WorkoutService);
+      (workoutService.removeSessionExercise as jasmine.Spy).and.returnValue(of(undefined));
+
+      component.sessionId.set('test-id');
+      component.promptRemoveExercise('se-1');
+      component.onToggleRemoveFromOtherDays(true);
+      component.confirmRemoveExercise('se-1');
+
+      expect(workoutService.removeSessionExercise).toHaveBeenCalledWith('test-id', 'se-1', true, true);
+      expect(component.confirmRemoveSaveToDayTemplate()).toBeFalse();
+      expect(component.confirmRemoveFromOtherDays()).toBeFalse();
       expect(workoutSpy).toHaveBeenCalled();
     });
 
