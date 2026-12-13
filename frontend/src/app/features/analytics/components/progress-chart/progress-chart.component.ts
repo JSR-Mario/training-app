@@ -135,27 +135,8 @@ export class ProgressChartComponent implements OnInit {
 
   ngOnInit() {
     if (this.miniMode()) {
-      this.chartOptions = {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-          legend: { display: false },
-          tooltip: { enabled: false }
-        },
-        scales: {
-          x: { 
-            display: true,
-            grid: { display: false },
-            ticks: { color: '#94a3b8', font: { size: 10 } }
-          },
-          y: { 
-            display: true,
-            position: 'right',
-            grid: { color: 'rgba(255, 255, 255, 0.05)' },
-            ticks: { color: '#94a3b8', font: { size: 10 }, maxTicksLimit: 5 }
-          }
-        }
-      };
+      this.chartType = 'line';
+      this.chartOptions = this.buildMiniChartOptions();
     }
     this.loadPrograms();
   }
@@ -399,12 +380,15 @@ export class ProgressChartComponent implements OnInit {
 
       const trendValues = this.calculateLinearRegression(fittingPoints, n);
       const accentColor = this.getCssVariableValue('--color-accent-pos');
+      const seriesValues = trendValues.length > 0 ? trendValues : dataPoints;
+      const bounds = this.computeRelativeYBounds(seriesValues);
+      this.chartOptions = this.buildMiniChartOptions(bounds?.suggestedMin, bounds?.suggestedMax);
 
       if (dataPoints.length > 0 && dataPoints.some(v => v >= 0)) {
         datasets.push({
           type: 'line' as const,
           label: 'Trend',
-          data: trendValues.length > 0 ? trendValues : dataPoints,
+          data: seriesValues,
           borderColor: accentColor,
           borderWidth: 2.5,
           borderDash: [4, 4],
@@ -552,7 +536,62 @@ export class ProgressChartComponent implements OnInit {
     return result;
   }
 
+  private buildMiniChartOptions(
+    suggestedMin?: number,
+    suggestedMax?: number
+  ): ChartConfiguration['options'] {
+    return {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: { enabled: false }
+      },
+      scales: {
+        x: {
+          display: true,
+          grid: { display: false },
+          ticks: { color: '#94a3b8', font: { size: 10 } }
+        },
+        y: {
+          display: true,
+          position: 'right',
+          beginAtZero: false,
+          suggestedMin,
+          suggestedMax,
+          grid: { color: 'rgba(255, 255, 255, 0.05)' },
+          ticks: { color: '#94a3b8', font: { size: 10 }, maxTicksLimit: 5 }
+        }
+      }
+    };
+  }
+
+  private computeRelativeYBounds(
+    values: number[]
+  ): { suggestedMin: number; suggestedMax: number } | null {
+    const valid = values.filter(v => Number.isFinite(v));
+    if (valid.length === 0) return null;
+
+    const minVal = Math.min(...valid);
+    const maxVal = Math.max(...valid);
+    if (maxVal <= 0) {
+      return { suggestedMin: 0, suggestedMax: 10 };
+    }
+
+    const mid = (minVal + maxVal) / 2;
+    const span = maxVal - minVal;
+    const halfRange = Math.max((span / 2) * 1.2, mid * 0.05);
+
+    return {
+      suggestedMin: Math.max(0, Math.floor(mid - halfRange)),
+      suggestedMax: Math.ceil(mid + halfRange)
+    };
+  }
+
   private resetChart() {
+    if (this.miniMode()) {
+      this.chartOptions = this.buildMiniChartOptions();
+    }
     this.chartData = { labels: [], datasets: [] };
   }
 
