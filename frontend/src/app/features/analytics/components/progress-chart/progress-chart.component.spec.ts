@@ -142,4 +142,66 @@ describe('ProgressChartComponent', () => {
       { x: 1, y: 200 }
     ], 3)).toEqual([100, 200, 300]);
   });
+
+  it('should keep bar chart type in default full mode', () => {
+    expect(component.chartType).toBe('bar');
+  });
+
+  it('should use line chart and relative y-axis bounds in miniMode for high volume progression', () => {
+    analyticsServiceSpy.getExerciseProgress.and.returnValue(of([
+      { sessionDate: '2026-01-07', weekNumber: 1, dayTemplateId: 'd-1', maxWeightKg: 100, maxWeightReps: 8, totalVolumeKg: 220000, bestSetVolumeWeightKg: 100, bestSetVolumeReps: 8, totalSets: 4 },
+      { sessionDate: '2026-01-14', weekNumber: 2, dayTemplateId: 'd-2', maxWeightKg: 105, maxWeightReps: 8, totalVolumeKg: 228000, bestSetVolumeWeightKg: 105, bestSetVolumeReps: 8, totalSets: 4 },
+      { sessionDate: '2026-01-21', weekNumber: 3, dayTemplateId: 'd-3', maxWeightKg: 110, maxWeightReps: 8, totalVolumeKg: 236000, bestSetVolumeWeightKg: 110, bestSetVolumeReps: 8, totalSets: 4 }
+    ]));
+
+    const miniFixture = TestBed.createComponent(ProgressChartComponent);
+    const miniComponent = miniFixture.componentInstance;
+    miniFixture.componentRef.setInput('miniMode', true);
+    miniFixture.detectChanges();
+
+    expect(miniComponent.chartType).toBe('line');
+    expect(miniComponent.chartData.datasets.length).toBe(1);
+    expect(miniComponent.chartData.datasets[0].label).toBe('Trend');
+
+    const yScale = miniComponent.chartOptions?.scales?.['y'] as Record<string, unknown> | undefined;
+    expect(yScale).toBeDefined();
+    expect(yScale?.['beginAtZero']).toBeFalse();
+    expect(yScale?.['suggestedMin'] as number).toBeGreaterThan(200000);
+    expect(yScale?.['suggestedMax'] as number).toBeLessThan(250000);
+  });
+
+  it('should preserve minimum relative margin in miniMode when volume trend is nearly flat', () => {
+    analyticsServiceSpy.getExerciseProgress.and.returnValue(of([
+      { sessionDate: '2026-01-07', weekNumber: 1, dayTemplateId: 'd-1', maxWeightKg: 100, maxWeightReps: 8, totalVolumeKg: 250000, bestSetVolumeWeightKg: 100, bestSetVolumeReps: 8, totalSets: 4 },
+      { sessionDate: '2026-01-14', weekNumber: 2, dayTemplateId: 'd-2', maxWeightKg: 100, maxWeightReps: 8, totalVolumeKg: 250200, bestSetVolumeWeightKg: 100, bestSetVolumeReps: 8, totalSets: 4 },
+      { sessionDate: '2026-01-21', weekNumber: 3, dayTemplateId: 'd-3', maxWeightKg: 100, maxWeightReps: 8, totalVolumeKg: 250400, bestSetVolumeWeightKg: 100, bestSetVolumeReps: 8, totalSets: 4 }
+    ]));
+
+    const miniFixture = TestBed.createComponent(ProgressChartComponent);
+    const miniComponent = miniFixture.componentInstance;
+    miniFixture.componentRef.setInput('miniMode', true);
+    miniFixture.detectChanges();
+
+    const yScale = miniComponent.chartOptions?.scales?.['y'] as Record<string, unknown> | undefined;
+    expect(yScale?.['beginAtZero']).toBeFalse();
+    expect(yScale?.['suggestedMin'] as number).toBeLessThanOrEqual(238000);
+    expect(yScale?.['suggestedMax'] as number).toBeGreaterThanOrEqual(262000);
+  });
+
+  it('should clamp miniMode y-axis bounds cleanly when all volumes are zero', () => {
+    analyticsServiceSpy.getExerciseProgress.and.returnValue(of([
+      { sessionDate: '2026-01-07', weekNumber: 1, dayTemplateId: 'd-1', maxWeightKg: 0, maxWeightReps: 10, totalVolumeKg: 0, bestSetVolumeWeightKg: 0, bestSetVolumeReps: 10, totalSets: 3 },
+      { sessionDate: '2026-01-14', weekNumber: 2, dayTemplateId: 'd-2', maxWeightKg: 0, maxWeightReps: 10, totalVolumeKg: 0, bestSetVolumeWeightKg: 0, bestSetVolumeReps: 10, totalSets: 3 },
+      { sessionDate: '2026-01-21', weekNumber: 3, dayTemplateId: 'd-3', maxWeightKg: 0, maxWeightReps: 10, totalVolumeKg: 0, bestSetVolumeWeightKg: 0, bestSetVolumeReps: 10, totalSets: 3 }
+    ]));
+
+    const miniFixture = TestBed.createComponent(ProgressChartComponent);
+    const miniComponent = miniFixture.componentInstance;
+    miniFixture.componentRef.setInput('miniMode', true);
+    miniFixture.detectChanges();
+
+    const yScale = miniComponent.chartOptions?.scales?.['y'] as Record<string, unknown> | undefined;
+    expect(yScale?.['suggestedMin']).toBe(0);
+    expect(yScale?.['suggestedMax']).toBe(10);
+  });
 });
