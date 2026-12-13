@@ -70,13 +70,13 @@ class ExerciseServiceTest {
 
     @Test
     void create_savesWithAllFields() {
-        when(exerciseRepository.existsByNameInUserScope(userId, "bench press", "hammer strength", null)).thenReturn(false);
+        when(exerciseRepository.existsByNameInUserScope(userId, "bench press", "hammer strength", false, null)).thenReturn(false);
         when(exerciseRepository.save(any())).thenReturn(sampleExercise);
         ExerciseResponse result = exerciseService.create(userId,
                 new ExerciseRequest("  Bench Press  ", "Hammer Strength", false, false, false, false));
         assertThat(result.name()).isEqualTo("Bench Press");
         assertThat(result.equipmentBrand()).isEqualTo("Hammer Strength");
-        verify(exerciseRepository).existsByNameInUserScope(userId, "bench press", "hammer strength", null);
+        verify(exerciseRepository).existsByNameInUserScope(userId, "bench press", "hammer strength", false, null);
         verify(exerciseRepository).save(any());
     }
 
@@ -87,31 +87,51 @@ class ExerciseServiceTest {
         noBrandExercise.setName("Chest Press");
         noBrandExercise.setEquipmentBrand(null);
 
-        when(exerciseRepository.existsByNameInUserScope(userId, "chest press", null, null)).thenReturn(false);
+        when(exerciseRepository.existsByNameInUserScope(userId, "chest press", null, false, null)).thenReturn(false);
         when(exerciseRepository.save(any())).thenReturn(noBrandExercise);
 
         ExerciseResponse result = exerciseService.create(userId,
                 new ExerciseRequest("  Chest Press  ", null, false, false, false, false));
         assertThat(result.name()).isEqualTo("Chest Press");
         assertThat(result.equipmentBrand()).isNull();
-        verify(exerciseRepository).existsByNameInUserScope(userId, "chest press", null, null);
+        verify(exerciseRepository).existsByNameInUserScope(userId, "chest press", null, false, null);
+        verify(exerciseRepository).save(any());
+    }
+
+    @Test
+    void create_sameNameAndBrandDifferentUnilateral_savesSuccessfully() {
+        Exercise unilateralExercise = new Exercise();
+        unilateralExercise.setUserId(userId);
+        unilateralExercise.setName("Bench Press");
+        unilateralExercise.setEquipmentBrand("Hammer Strength");
+        unilateralExercise.setUnilateral(true);
+
+        when(exerciseRepository.existsByNameInUserScope(userId, "bench press", "hammer strength", true, null)).thenReturn(false);
+        when(exerciseRepository.save(any())).thenReturn(unilateralExercise);
+
+        ExerciseResponse result = exerciseService.create(userId,
+                new ExerciseRequest("Bench Press", "Hammer Strength", true, false, false, false));
+        assertThat(result.name()).isEqualTo("Bench Press");
+        assertThat(result.equipmentBrand()).isEqualTo("Hammer Strength");
+        assertThat(result.unilateral()).isTrue();
+        verify(exerciseRepository).existsByNameInUserScope(userId, "bench press", "hammer strength", true, null);
         verify(exerciseRepository).save(any());
     }
 
     @Test
     void create_duplicateName_throwsIllegalArgumentException() {
-        when(exerciseRepository.existsByNameInUserScope(userId, "bench press", "hammer strength", null)).thenReturn(true);
+        when(exerciseRepository.existsByNameInUserScope(userId, "bench press", "hammer strength", false, null)).thenReturn(true);
         assertThatThrownBy(() -> exerciseService.create(userId,
                 new ExerciseRequest("Bench Press", "Hammer Strength", false, false, false, false)))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("An exercise with this name and brand already exists.");
+                .hasMessage("An exercise with this name, brand, and unilateral setting already exists.");
         verify(exerciseRepository, never()).save(any());
     }
 
     @Test
     void update_existingExercise_updatesAllFields() {
         when(exerciseRepository.findByIdAndUserIdOrIsPublic(exerciseId, userId)).thenReturn(Optional.of(sampleExercise));
-        when(exerciseRepository.existsByNameInUserScope(userId, "incline press", "rogue", exerciseId)).thenReturn(false);
+        when(exerciseRepository.existsByNameInUserScope(userId, "incline press", "rogue", true, exerciseId)).thenReturn(false);
         when(exerciseRepository.save(any())).thenReturn(sampleExercise);
         when(ratingRepository.getAverageRatingsForExercises(any())).thenReturn(List.of());
         when(setRepository.findPersonalRecordsByUserId(userId)).thenReturn(List.of());
@@ -125,11 +145,22 @@ class ExerciseServiceTest {
     @Test
     void update_duplicateName_throwsIllegalArgumentException() {
         when(exerciseRepository.findByIdAndUserIdOrIsPublic(exerciseId, userId)).thenReturn(Optional.of(sampleExercise));
-        when(exerciseRepository.existsByNameInUserScope(userId, "existing name", "rogue", exerciseId)).thenReturn(true);
+        when(exerciseRepository.existsByNameInUserScope(userId, "existing name", "rogue", true, exerciseId)).thenReturn(true);
         assertThatThrownBy(() -> exerciseService.update(userId, exerciseId,
                 new ExerciseRequest("Existing Name", "Rogue", true, false, false, false)))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("An exercise with this name and brand already exists.");
+                .hasMessage("An exercise with this name, brand, and unilateral setting already exists.");
+        verify(exerciseRepository, never()).save(any());
+    }
+
+    @Test
+    void update_togglingUnilateralToExistingDuplicate_throwsIllegalArgumentException() {
+        when(exerciseRepository.findByIdAndUserIdOrIsPublic(exerciseId, userId)).thenReturn(Optional.of(sampleExercise));
+        when(exerciseRepository.existsByNameInUserScope(userId, "bench press", "hammer strength", true, exerciseId)).thenReturn(true);
+        assertThatThrownBy(() -> exerciseService.update(userId, exerciseId,
+                new ExerciseRequest("Bench Press", "Hammer Strength", true, false, false, false)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("An exercise with this name, brand, and unilateral setting already exists.");
         verify(exerciseRepository, never()).save(any());
     }
 

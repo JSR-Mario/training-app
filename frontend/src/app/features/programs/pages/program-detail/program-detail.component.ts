@@ -500,6 +500,9 @@ import { AuthService } from '../../../../core/auth/auth.service';
                     {{ selectedExercise()?.equipmentBrand }}
                   </span>
                 }
+                @if (selectedExercise()?.unilateral) {
+                  <span class="px-1.5 py-0.5 text-[9px] font-bold bg-amber-500/20 text-amber-500 dark:text-amber-400 rounded-md border border-amber-500/30 shrink-0">UNI</span>
+                }
               </div>
               <div>
                 <label for="qa-sets" class="block text-sm font-medium text-gray-600 dark:text-gray-300 mb-1">Sets</label>

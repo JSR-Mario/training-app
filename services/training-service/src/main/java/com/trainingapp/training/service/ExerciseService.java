@@ -143,9 +143,13 @@ public class ExerciseService {
                 ? request.equipmentBrand().trim()
                 : null;
         boolean duplicate = exerciseRepository.existsByNameInUserScope(
-                userId, trimmedName.toLowerCase(), trimmedBrand != null ? trimmedBrand.toLowerCase() : null, null);
+                userId,
+                trimmedName.toLowerCase(),
+                trimmedBrand != null ? trimmedBrand.toLowerCase() : null,
+                request.unilateral(),
+                null);
         if (duplicate) {
-            throw new IllegalArgumentException("An exercise with this name and brand already exists.");
+            throw new IllegalArgumentException("An exercise with this name, brand, and unilateral setting already exists.");
         }
 
         Exercise exercise = new Exercise();
@@ -184,9 +188,13 @@ public class ExerciseService {
                 ? request.equipmentBrand().trim()
                 : null;
         boolean duplicate = exerciseRepository.existsByNameInUserScope(
-                userId, trimmedName.toLowerCase(), trimmedBrand != null ? trimmedBrand.toLowerCase() : null, exerciseId);
+                userId,
+                trimmedName.toLowerCase(),
+                trimmedBrand != null ? trimmedBrand.toLowerCase() : null,
+                request.unilateral(),
+                exerciseId);
         if (duplicate) {
-            throw new IllegalArgumentException("An exercise with this name and brand already exists.");
+            throw new IllegalArgumentException("An exercise with this name, brand, and unilateral setting already exists.");
         }
 
         exercise.setName(trimmedName);
