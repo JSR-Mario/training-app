@@ -39,7 +39,7 @@ import { CardioLogResponse } from '../../../../core/types/training.types';
           <div class="w-full">
             <label for="cardioType" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Type (Optional)</label>
             <select id="cardioType" formControlName="cardioType" class="w-full solid-input">
-              <option value="">— Select type —</option>
+              <option value="">- Select type -</option>
               @for (type of cardioTypes; track type.value) {
                 <option [value]="type.value">{{ type.label }}</option>
               }
@@ -57,7 +57,7 @@ import { CardioLogResponse } from '../../../../core/types/training.types';
         </form>
 
         <!-- Chart -->
-        <app-cardio-chart></app-cardio-chart>
+        <app-cardio-chart [externalLogs]="logs()"></app-cardio-chart>
       </div>
 
       <!-- Cardio History Container -->
@@ -229,7 +229,7 @@ import { CardioLogResponse } from '../../../../core/types/training.types';
             <div>
               <label for="editCardioType" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Type (Optional)</label>
               <select id="editCardioType" formControlName="cardioType" class="w-full solid-input">
-                <option value="">— Select type —</option>
+                <option value="">- Select type -</option>
                 @for (type of cardioTypes; track type.value) {
                   <option [value]="type.value">{{ type.label }}</option>
                 }
@@ -405,9 +405,6 @@ export class CardioDashboardComponent implements OnInit {
           cardioType: ''
         });
         this.loadLogs();
-        if (this.chartComponent) {
-          this.chartComponent.reload();
-        }
         this.isSubmitting.set(false);
       },
       error: (err) => {
@@ -442,9 +439,6 @@ export class CardioDashboardComponent implements OnInit {
         this.isSavingEdit.set(false);
         this.closeEditModal();
         this.loadLogs();
-        if (this.chartComponent) {
-          this.chartComponent.reload();
-        }
       },
       error: (err) => {
         console.error('Failed to update cardio log', err);
@@ -461,9 +455,6 @@ export class CardioDashboardComponent implements OnInit {
       next: () => {
         this.deletingLogId.set(null);
         this.loadLogs();
-        if (this.chartComponent) {
-          this.chartComponent.reload();
-        }
       },
       error: (err) => {
         console.error('Failed to delete cardio log', err);

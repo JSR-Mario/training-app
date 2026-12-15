@@ -17,7 +17,7 @@ public interface ExerciseRepository extends JpaRepository<Exercise, UUID> {
     List<Exercise> findByUserIdOrIsPublic(@Param("userId") UUID userId);
     
     @EntityGraph(attributePaths = "targets")
-    @Query("SELECT e FROM Exercise e WHERE e.id = :id AND (e.userId = :userId OR e.isPublic = true)")
+    @Query("SELECT e FROM Exercise e WHERE e.id = :id AND (e.userId = :userId OR e.isPublic = true) AND e.isDeleted = false")
     Optional<Exercise> findByIdAndUserIdOrIsPublic(@Param("id") UUID id, @Param("userId") UUID userId);
 
     /** Returns IDs of exercises matching the query (case-insensitive), paginated. */

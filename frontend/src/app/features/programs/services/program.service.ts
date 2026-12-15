@@ -27,6 +27,10 @@ export class ProgramService {
     return this.http.get<TrainingProgram>(`/api/v1/training/programs/${id}`);
   }
 
+  getProgramStructure(programId: string): Observable<{ programId: string; days: DayTemplate[]; uniqueExerciseIds: string[] }> {
+    return this.http.get<{ programId: string; days: DayTemplate[]; uniqueExerciseIds: string[] }>(`/api/v1/training/programs/${programId}/structure`);
+  }
+
   createProgram(name: string, durationWeeks: number, goal = 'MAINTENANCE', isPublic = false, description?: string): Observable<TrainingProgram> {
     return this.http.post<TrainingProgram>('/api/v1/training/programs', { name, durationWeeks, goal, isActive: true, isPublic, description });
   }

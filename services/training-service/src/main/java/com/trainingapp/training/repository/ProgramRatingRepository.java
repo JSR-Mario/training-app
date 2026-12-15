@@ -18,6 +18,8 @@ public interface ProgramRatingRepository extends JpaRepository<ProgramRating, UU
 
     List<ProgramRating> findByProgramIdAndUserId(UUID programId, UUID userId);
 
+    Optional<ProgramRating> findFirstByProgramIdAndUserId(UUID programId, UUID userId);
+
     Optional<ProgramRating> findFirstByProgramIdAndUserIdOrderByCreatedAtDesc(UUID programId, UUID userId);
 
     @Query("SELECT AVG(r.rating), COUNT(r.id) FROM ProgramRating r WHERE r.programId = :programId AND r.userId = :userId")

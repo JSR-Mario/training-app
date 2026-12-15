@@ -12,13 +12,14 @@ spring:
   cloud:
     gateway:
       httpclient:
+        connect-timeout: 3000
         pool:
-          type: disabled
+          max-idle-time: 30s
         response-timeout: 30s
       globalcors:
         cors-configurations:
           '[/**]':
-            allowedOrigins: "${ALLOWED_ORIGIN:http://localhost:3000}"
+            allowedOrigins: "${ALLOWED_ORIGIN:http://localhost:4200}"
             allowedMethods:
               - GET
               - POST
@@ -26,7 +27,11 @@ spring:
               - PATCH
               - DELETE
               - OPTIONS
-            allowedHeaders: "*"
+            allowedHeaders:
+              - Authorization
+              - Content-Type
+              - Accept
+              - X-Requested-With
             allowCredentials: true
             maxAge: 3600
 
@@ -39,7 +44,17 @@ spring:
             - name: RequestRateLimiter
               args:
                 redis-rate-limiter.replenishRate: 1
-                redis-rate-limiter.burstCapacity: 30
+                redis-rate-limiter.burstCapacity: 10
+                key-resolver: "#{@ipKeyResolver}"
+        - id: auth-service-register
+          uri: ${AUTH_SERVICE_URL:http://localhost:8081}
+          predicates:
+            - Path=/api/v1/auth/register
+          filters:
+            - name: RequestRateLimiter
+              args:
+                redis-rate-limiter.replenishRate: 1
+                redis-rate-limiter.burstCapacity: 5
                 key-resolver: "#{@ipKeyResolver}"
         - id: auth-service-forgot-password
           uri: ${AUTH_SERVICE_URL:http://localhost:8081}
@@ -48,13 +63,13 @@ spring:
           filters:
             - name: RequestRateLimiter
               args:
-                redis-rate-limiter.replenishRate: 5
-                redis-rate-limiter.burstCapacity: 10
+                redis-rate-limiter.replenishRate: 1
+                redis-rate-limiter.burstCapacity: 5
                 key-resolver: "#{@ipKeyResolver}"
         - id: auth-service-public
           uri: ${AUTH_SERVICE_URL:http://localhost:8081}
           predicates:
-            - Path=/api/v1/auth/register, /api/v1/auth/refresh, /api/v1/auth/verify-email, /api/v1/auth/resend-verification, /api/v1/auth/reset-password
+            - Path=/api/v1/auth/refresh, /api/v1/auth/logout, /api/v1/auth/verify-email, /api/v1/auth/resend-verification, /api/v1/auth/reset-password
           filters:
             - name: RequestRateLimiter
               args:
@@ -64,7 +79,7 @@ spring:
         - id: auth-service-protected
           uri: ${AUTH_SERVICE_URL:http://localhost:8081}
           predicates:
-            - Path=/api/v1/auth/me, /api/v1/auth/me/preferences, /api/v1/auth/logout
+            - Path=/api/v1/auth/me, /api/v1/auth/me/preferences
           filters:
             - JwtValidationFilter
             - name: RequestRateLimiter

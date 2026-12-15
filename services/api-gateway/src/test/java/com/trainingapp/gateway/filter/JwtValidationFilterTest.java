@@ -48,13 +48,28 @@ class JwtValidationFilterTest {
 
     @Test
     void shouldPassOptionsRequestWithoutAuth() {
-        MockServerHttpRequest request = MockServerHttpRequest.options("/api/v1/training/programs").build();
+        MockServerHttpRequest request = MockServerHttpRequest.options("/api/v1/training/programs")
+                .header(HttpHeaders.ORIGIN, "http://localhost:4200")
+                .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "GET")
+                .build();
         ServerWebExchange exchange = MockServerWebExchange.from(request);
 
         Mono<Void> result = filter.filter(exchange, filterChain);
         result.block();
 
         verify(filterChain, times(1)).filter(any());
+    }
+
+    @Test
+    void shouldRejectNonPreflightOptionsRequestWithoutAuth() {
+        MockServerHttpRequest request = MockServerHttpRequest.options("/api/v1/training/programs").build();
+        ServerWebExchange exchange = MockServerWebExchange.from(request);
+
+        Mono<Void> result = filter.filter(exchange, filterChain);
+        result.block();
+
+        assertEquals(HttpStatus.UNAUTHORIZED, exchange.getResponse().getStatusCode());
+        verify(filterChain, never()).filter(any());
     }
 
     @Test
@@ -88,6 +103,8 @@ class JwtValidationFilterTest {
         String userId = UUID.randomUUID().toString();
         String token = Jwts.builder()
                 .subject(userId)
+                .claim("type", "access")
+                .claim("role", "ROLE_USER")
                 .issuedAt(new Date())
                 .expiration(new Date(System.currentTimeMillis() + 10000))
                 .signWith(Keys.hmacShaKeyFor(java.util.HexFormat.of().parseHex(validSecret)))
@@ -105,5 +122,29 @@ class JwtValidationFilterTest {
             String injectedUserId = ex.getRequest().getHeaders().getFirst("X-User-Id");
             return userId.equals(injectedUserId);
         }));
+    }
+
+    @Test
+    void shouldRejectRefreshTokenUsedAsAccessToken() {
+        String userId = UUID.randomUUID().toString();
+        String refreshToken = Jwts.builder()
+                .subject(userId)
+                .claim("type", "refresh")
+                .claim("role", "ROLE_USER")
+                .issuedAt(new Date())
+                .expiration(new Date(System.currentTimeMillis() + 10000))
+                .signWith(Keys.hmacShaKeyFor(java.util.HexFormat.of().parseHex(validSecret)))
+                .compact();
+
+        MockServerHttpRequest request = MockServerHttpRequest.get("/api/v1/training/programs")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + refreshToken)
+                .build();
+        ServerWebExchange exchange = MockServerWebExchange.from(request);
+
+        Mono<Void> result = filter.filter(exchange, filterChain);
+        result.block();
+
+        assertEquals(HttpStatus.UNAUTHORIZED, exchange.getResponse().getStatusCode());
+        verify(filterChain, never()).filter(any());
     }
 }

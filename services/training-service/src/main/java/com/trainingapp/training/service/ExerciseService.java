@@ -36,6 +36,14 @@ public class ExerciseService {
     private final com.trainingapp.training.repository.WorkoutSetRepository setRepository;
     private final com.trainingapp.training.repository.DayExerciseRepository dayExerciseRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    @org.springframework.context.annotation.Lazy
+    private ExerciseService self;
+
+    private ExerciseService proxy() {
+        return self != null ? self : this;
+    }
+
     public ExerciseService(ExerciseRepository exerciseRepository,
                            ExerciseBodyPartTargetRepository targetRepository,
                            SessionExerciseRatingRepository ratingRepository,
@@ -49,6 +57,7 @@ public class ExerciseService {
     }
 
     /** Caches and returns all public exercises as basic responses (without user-specific PRs/ratings). */
+    @Transactional(readOnly = true)
     @org.springframework.cache.annotation.Cacheable(value = "exercisesCatalog:global:v1")
     public List<ExerciseResponse> getCachedGlobalExercises() {
         return exerciseRepository.findByIsPublicTrueAndIsDeletedFalse().stream()
@@ -57,6 +66,7 @@ public class ExerciseService {
     }
 
     /** Caches and returns user-specific PRs and ratings for all exercises. */
+    @Transactional(readOnly = true)
     @org.springframework.cache.annotation.Cacheable(value = "userExerciseProjections:v1", key = "#userId")
     public UserExerciseProjections getUserProjections(UUID userId) {
         // Fetch all exercise IDs this user has access to (public + owned) to calculate ratings
@@ -64,7 +74,9 @@ public class ExerciseService {
                                     .map(Exercise::getId)
                                     .toList();
         
-        List<Object[]> rawRatings = ratingRepository.getAverageRatingsForExercises(exerciseIds);
+        List<Object[]> rawRatings = exerciseIds.isEmpty()
+                ? List.of()
+                : ratingRepository.getAverageRatingsForExercises(userId, exerciseIds);
         Map<UUID, Double> ratingsMap = rawRatings.stream()
                 .collect(Collectors.toMap(row -> (UUID) row[0], row -> (Double) row[1]));
                 
@@ -89,8 +101,8 @@ public class ExerciseService {
     /** Returns all exercises belonging to the given user or public exercises. */
     @Transactional(readOnly = true)
     public List<ExerciseResponse> findAll(UUID userId) {
-        // 1. Fetch global public exercises from cache
-        List<ExerciseResponse> globalResponses = getCachedGlobalExercises();
+        // 1. Fetch global public exercises from cache via Spring AOP proxy
+        List<ExerciseResponse> globalResponses = proxy().getCachedGlobalExercises();
         
         // 2. Fetch user's private exercises from DB (fast, small dataset)
         List<Exercise> privateExercises = exerciseRepository.findByUserIdAndIsDeletedFalse(userId);
@@ -98,8 +110,8 @@ public class ExerciseService {
                 .map(e -> toResponse(e, 5.0, List.of()))
                 .toList();
                 
-        // 3. Fetch user's cached projections
-        UserExerciseProjections projections = getUserProjections(userId);
+        // 3. Fetch user's cached projections via Spring AOP proxy
+        UserExerciseProjections projections = proxy().getUserProjections(userId);
         
         // 4. Merge and apply projections
         List<ExerciseResponse> combined = new java.util.ArrayList<>();
@@ -171,7 +183,7 @@ public class ExerciseService {
         
         Exercise saved = exerciseRepository.save(exercise);
         if (saved.getIsPublic()) {
-            evictGlobalExercisesCache();
+            proxy().evictGlobalExercisesCache();
         }
         
         return toResponse(saved, 5.0, null);
@@ -213,7 +225,7 @@ public class ExerciseService {
         Exercise saved = exerciseRepository.save(exercise);
         
         if (saved.getIsPublic()) {
-            evictGlobalExercisesCache();
+            proxy().evictGlobalExercisesCache();
         }
         
         return mapExercisesWithRatingsAndPrs(List.of(saved), userId).get(0);
@@ -236,7 +248,7 @@ public class ExerciseService {
         dayExerciseRepository.deleteByExerciseId(exerciseId);
         
         if (exercise.getIsPublic()) {
-            evictGlobalExercisesCache();
+            proxy().evictGlobalExercisesCache();
         }
     }
 
@@ -260,7 +272,7 @@ public class ExerciseService {
         target.setTargetValue(request.targetValue());
         
         if (exercise.getIsPublic()) {
-            evictGlobalExercisesCache();
+            proxy().evictGlobalExercisesCache();
         }
         
         return toTargetResponse(targetRepository.save(target));
@@ -277,7 +289,7 @@ public class ExerciseService {
         target.setTargetValue(request.targetValue());
         
         if (exercise.getIsPublic()) {
-            evictGlobalExercisesCache();
+            proxy().evictGlobalExercisesCache();
         }
         
         return toTargetResponse(targetRepository.save(target));
@@ -293,7 +305,7 @@ public class ExerciseService {
         targetRepository.delete(target);
         
         if (exercise.getIsPublic()) {
-            evictGlobalExercisesCache();
+            proxy().evictGlobalExercisesCache();
         }
     }
 
@@ -355,7 +367,7 @@ public class ExerciseService {
         if (exercises.isEmpty()) return List.of();
         
         List<UUID> exerciseIds = exercises.stream().map(Exercise::getId).toList();
-        List<Object[]> rawRatings = ratingRepository.getAverageRatingsForExercises(exerciseIds);
+        List<Object[]> rawRatings = ratingRepository.getAverageRatingsForExercises(userId, exerciseIds);
         
         Map<UUID, Double> ratingsMap = rawRatings.stream()
                 .collect(Collectors.toMap(

@@ -14,7 +14,6 @@ import com.trainingapp.auth.exception.DuplicateResourceException;
 import com.trainingapp.auth.exception.EmailNotVerifiedException;
 import com.trainingapp.auth.exception.InvalidResetTokenException;
 import com.trainingapp.auth.exception.InvalidTokenException;
-import com.trainingapp.auth.exception.RateLimitExceededException;
 import com.trainingapp.auth.exception.ResourceNotFoundException;
 import com.trainingapp.auth.repository.PasswordResetTokenRepository;
 import com.trainingapp.auth.repository.UserRepository;
@@ -52,6 +51,8 @@ import java.util.concurrent.Executor;
 public class AuthService {
 
     private static final Logger log = LoggerFactory.getLogger(AuthService.class);
+    private static final String DUMMY_BCRYPT_HASH =
+            "$2a$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxMQJqhN8/LewdBPj4tbQJ8.1Gy";
 
     private final UserRepository userRepository;
     private final VerificationTokenRepository verificationTokenRepository;
@@ -146,27 +147,45 @@ public class AuthService {
         if (existingOpt.isPresent()) {
             VerificationToken existing = existingOpt.get();
             if (Instant.now().isBefore(existing.getLastSentAt().plusSeconds(60))) {
-                throw new RateLimitExceededException("Please wait 60 seconds before requesting another verification email.");
+                return;
             }
-            existing.setToken(UUID.randomUUID().toString().replace("-", ""));
+            String newToken = UUID.randomUUID().toString().replace("-", "");
+            existing.setToken(newToken);
             existing.setExpiresAt(Instant.now().plus(Duration.ofHours(1)));
             existing.setLastSentAt(Instant.now());
             verificationTokenRepository.save(existing);
-            emailService.sendVerificationEmail(user.getEmail(), user.getUsername(), existing.getToken());
+            String targetEmail = user.getEmail();
+            String targetUsername = user.getUsername();
+            dispatchAfterCommit(() -> {
+                try {
+                    emailService.sendVerificationEmail(targetEmail, targetUsername, newToken);
+                } catch (Exception e) {
+                    log.error("Failed to asynchronously send verification email due to {}", e.getClass().getSimpleName());
+                }
+            });
         } else {
             createAndSendVerificationToken(user);
         }
     }
 
     private void createAndSendVerificationToken(User user) {
+        String rawToken = UUID.randomUUID().toString().replace("-", "");
         VerificationToken token = new VerificationToken();
         token.setUser(user);
-        token.setToken(UUID.randomUUID().toString().replace("-", ""));
+        token.setToken(rawToken);
         token.setExpiresAt(Instant.now().plus(Duration.ofHours(1)));
         token.setLastSentAt(Instant.now());
         verificationTokenRepository.save(token);
 
-        emailService.sendVerificationEmail(user.getEmail(), user.getUsername(), token.getToken());
+        String targetEmail = user.getEmail();
+        String targetUsername = user.getUsername();
+        dispatchAfterCommit(() -> {
+            try {
+                emailService.sendVerificationEmail(targetEmail, targetUsername, rawToken);
+            } catch (Exception e) {
+                log.error("Failed to asynchronously send verification email due to {}", e.getClass().getSimpleName());
+            }
+        });
     }
 
     /**
@@ -222,24 +241,15 @@ public class AuthService {
         passwordResetTokenRepository.save(resetToken);
 
         // Dispatch email asynchronously using dedicated bounded executor after transaction commit
-        Runnable sendEmailTask = () -> {
+        String targetEmail = user.getEmail();
+        String targetUsername = user.getUsername();
+        dispatchAfterCommit(() -> {
             try {
-                emailService.sendPasswordResetEmail(user.getEmail(), user.getUsername(), rawToken);
+                emailService.sendPasswordResetEmail(targetEmail, targetUsername, rawToken);
             } catch (Exception e) {
                 log.error("Failed to asynchronously send password reset email due to {}", e.getClass().getSimpleName());
             }
-        };
-
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    CompletableFuture.runAsync(sendEmailTask, emailExecutor);
-                }
-            });
-        } else {
-            CompletableFuture.runAsync(sendEmailTask, emailExecutor);
-        }
+        });
     }
 
     /**
@@ -286,24 +296,15 @@ public class AuthService {
         passwordResetTokenRepository.deleteByUser(user);
 
         // Dispatch confirmation notification asynchronously after commit using dedicated executor
-        Runnable sendNotificationTask = () -> {
+        String targetEmail = user.getEmail();
+        String targetUsername = user.getUsername();
+        dispatchAfterCommit(() -> {
             try {
-                emailService.sendPasswordChangedNotificationEmail(user.getEmail(), user.getUsername());
+                emailService.sendPasswordChangedNotificationEmail(targetEmail, targetUsername);
             } catch (Exception e) {
                 log.error("Failed to asynchronously send password changed notification due to {}", e.getClass().getSimpleName());
             }
-        };
-
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    CompletableFuture.runAsync(sendNotificationTask, emailExecutor);
-                }
-            });
-        } else {
-            CompletableFuture.runAsync(sendNotificationTask, emailExecutor);
-        }
+        });
     }
 
     /**
@@ -316,8 +317,13 @@ public class AuthService {
      */
     @Transactional(readOnly = true)
     public LoginResult login(LoginRequest request) {
-        User user = userRepository.findByUsername(request.username())
-                .orElseThrow(() -> new BadCredentialsException("Invalid username or password."));
+        Optional<User> userOpt = userRepository.findByUsername(request.username());
+        if (userOpt.isEmpty()) {
+            // Perform a dummy BCrypt check to reduce username enumeration via response timing
+            passwordEncoder.matches(request.password(), DUMMY_BCRYPT_HASH);
+            throw new BadCredentialsException("Invalid username or password.");
+        }
+        User user = userOpt.get();
 
         if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
             throw new BadCredentialsException("Invalid username or password.");
@@ -412,6 +418,19 @@ public class AuthService {
     // ----------------------------------------------------------------
     // Private helpers
     // ----------------------------------------------------------------
+
+    private void dispatchAfterCommit(Runnable task) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    CompletableFuture.runAsync(task, emailExecutor);
+                }
+            });
+        } else {
+            CompletableFuture.runAsync(task, emailExecutor);
+        }
+    }
 
     private boolean isDemoUser(User user) {
         return DemoUserInterceptor.DEMO_USER_ID.equals(user.getId())

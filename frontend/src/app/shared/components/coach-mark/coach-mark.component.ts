@@ -23,7 +23,7 @@ import { TutorialService } from '../../../core/services/tutorial.service';
           [style.left.px]="targetRect()!.left - 6"
           [style.width.px]="targetRect()!.width + 12"
           [style.height.px]="targetRect()!.height + 12"
-          style="box-shadow: 0 0 0 9999px rgba(0,0,0,0.60); border: 2px solid var(--color-accent-pos, #3b82f6);"
+          style="box-shadow: 0 0 0 9999px rgba(0,0,0,0.60); border: 2px solid rgb(var(--color-accent-pos));"
         ></div>
 
         <div

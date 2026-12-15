@@ -15,29 +15,29 @@ services:
 
   postgres:
     ports:
-      - "5432:5432"   # Expose DB to localhost for dev tooling
+      - "127.0.0.1:5432:5432"   # Expose DB to localhost for dev tooling
 
   redis:
     ports:
-      - "6379:6379"   # Expose Redis to localhost for dev tooling
+      - "127.0.0.1:6379:6379"   # Expose Redis to localhost for dev tooling
 
   auth-service:
     ports:
-      - "8081:8081"
+      - "127.0.0.1:8081:8081"
     environment:
       SPRING_PROFILES_ACTIVE: dev
       JAVA_TOOL_OPTIONS: "-Xmx256m"
 
   training-service:
     ports:
-      - "8082:8082"
+      - "127.0.0.1:8082:8082"
     environment:
       SPRING_PROFILES_ACTIVE: dev
       JAVA_TOOL_OPTIONS: "-Xmx256m"
 
   analytics-service:
     ports:
-      - "8083:8083"
+      - "127.0.0.1:8083:8083"
     environment:
       SPRING_PROFILES_ACTIVE: dev
       JAVA_TOOL_OPTIONS: "-Xmx256m"

@@ -1,10 +1,11 @@
-import { Component, OnInit, inject, signal, input, output } from '@angular/core';
+import { Component, DestroyRef, OnInit, inject, signal, input, output } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 import { FormBuilder, FormGroup, FormArray, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Exercise, BODY_PARTS_HIERARCHY, getBodyPartPath } from '../../../../core/types/training.types';
 import { ExerciseService } from '../../services/exercise.service';
 import { AuthService } from '../../../../core/auth/auth.service';
-import { Subject, debounceTime, distinctUntilChanged, switchMap, of } from 'rxjs';
+import { Subject, debounceTime, distinctUntilChanged, switchMap, of, catchError } from 'rxjs';
 
 export interface ExerciseFormData {
   name: string;
@@ -297,6 +298,7 @@ export class ExerciseFormComponent implements OnInit {
 
   private fb = inject(FormBuilder);
   private exerciseService = inject(ExerciseService);
+  private destroyRef = inject(DestroyRef);
   authService = inject(AuthService);
   
   hierarchy = BODY_PARTS_HIERARCHY;
@@ -360,7 +362,7 @@ export class ExerciseFormComponent implements OnInit {
       this.form.disable();
     }
 
-    // Set up autocomplete debounce
+    // Set up autocomplete debounce with error recovery and destroy cleanup
     this.searchSubject.pipe(
       debounceTime(300),
       distinctUntilChanged(),
@@ -368,8 +370,11 @@ export class ExerciseFormComponent implements OnInit {
         if (query.length < 2) {
           return of([]);
         }
-        return this.exerciseService.searchExercises(query);
-      })
+        return this.exerciseService.searchExercises(query).pipe(
+          catchError(() => of([]))
+        );
+      }),
+      takeUntilDestroyed(this.destroyRef)
     ).subscribe(results => {
       this.suggestions.set(results);
       this.showSuggestions.set(results.length > 0);

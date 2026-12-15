@@ -1,6 +1,7 @@
 package com.trainingapp.training.repository;
 
 import com.trainingapp.training.domain.WorkoutSet;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -31,7 +32,7 @@ public interface WorkoutSetRepository extends JpaRepository<WorkoutSet, UUID> {
         @Param("excludedSessionId") UUID excludedSessionId
     );
     
-    @Query("SELECT ws FROM WorkoutSet ws JOIN ws.sessionExercise se JOIN ws.session s " +
+    @Query("SELECT ws FROM WorkoutSet ws JOIN ws.sessionExercise se JOIN FETCH ws.session s " +
            "WHERE se.exercise.id = :exerciseId AND s.userId = :userId AND s.completedAt IS NOT NULL " +
            "ORDER BY s.performedOn ASC")
     List<WorkoutSet> findHistoricalSetsForExerciseAll(
@@ -42,6 +43,7 @@ public interface WorkoutSetRepository extends JpaRepository<WorkoutSet, UUID> {
     @Query("SELECT ws FROM WorkoutSet ws JOIN ws.session s WHERE ws.id = :id AND s.userId = :userId")
     Optional<WorkoutSet> findByIdAndUserId(@Param("id") UUID id, @Param("userId") UUID userId);
 
+    @EntityGraph(attributePaths = {"sessionExercise", "sessionExercise.exercise", "session"})
     List<WorkoutSet> findBySessionIdOrderByLoggedAtAsc(UUID sessionId);
 
     @Query("SELECT ws FROM WorkoutSet ws JOIN ws.session s " +

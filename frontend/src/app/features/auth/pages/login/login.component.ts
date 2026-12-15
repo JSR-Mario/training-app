@@ -281,6 +281,7 @@ export class LoginComponent {
   }
 
   onSubmit() {
+    if (this.isLoading()) return;
     if (this.loginForm.valid) {
       this.isLoading.set(true);
       this.error.set('');
@@ -294,7 +295,13 @@ export class LoginComponent {
       
       this.authService.login(credentials).subscribe({
         next: () => {
-          const returnUrl = this.route.snapshot.queryParams['returnUrl'] || '/dashboard';
+          this.isLoading.set(false);
+          const rawReturnUrl = this.route.snapshot.queryParams['returnUrl'];
+          const isSafeReturnUrl = typeof rawReturnUrl === 'string'
+            && rawReturnUrl.startsWith('/')
+            && !rawReturnUrl.startsWith('//')
+            && !rawReturnUrl.startsWith('/auth/');
+          const returnUrl = isSafeReturnUrl ? rawReturnUrl : '/dashboard';
           this.router.navigateByUrl(returnUrl);
         },
         error: (err) => {

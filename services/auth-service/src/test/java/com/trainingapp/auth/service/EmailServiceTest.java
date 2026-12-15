@@ -160,4 +160,24 @@ class EmailServiceTest {
                 event.getFormattedMessage().contains("http://localhost:4200/reset-password#token=dev-token-abc")
         );
     }
+
+    @Test
+    void sendVerificationEmail_escapesHtmlInUsername() throws Exception {
+        jakarta.mail.Session session = jakarta.mail.Session.getInstance(new java.util.Properties());
+        jakarta.mail.internet.MimeMessage mimeMessage = new jakarta.mail.internet.MimeMessage(session);
+        when(mailSender.createMimeMessage()).thenReturn(mimeMessage);
+
+        EmailService service = new EmailService(Optional.of(mailSender), environment);
+        ReflectionTestUtils.setField(service, "frontendUrl", "https://app.example.com");
+        ReflectionTestUtils.setField(service, "mailHost", "smtp.example.com");
+
+        service.sendVerificationEmail("victim@example.com", "<a href=\"https://evil.example\">Click</a>", "tok123");
+
+        org.mockito.Mockito.verify(mailSender).send(mimeMessage);
+        java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+        mimeMessage.writeTo(baos);
+        String rawMessage = baos.toString(java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(rawMessage).doesNotContain("<a href=\"https://evil.example\">");
+        assertThat(rawMessage).contains("&lt;a href=&quot;https://evil.example&quot;&gt;");
+    }
 }

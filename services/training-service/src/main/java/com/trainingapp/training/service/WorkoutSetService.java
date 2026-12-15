@@ -79,12 +79,16 @@ public class WorkoutSetService {
         return mapToResponse(saved, baseline, session.getUserId());
     }
 
+    @Transactional(readOnly = true)
     public List<WorkoutSetResponse> getSetsForSession(UUID sessionId, UUID userId) {
         // Validate session ownership
         sessionRepository.findByIdAndUserId(sessionId, userId)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Workout session not found"));
 
         List<WorkoutSet> allSets = setRepository.findBySessionIdOrderByLoggedAtAsc(sessionId);
+        List<com.trainingapp.training.dto.ExercisePrProjection> prs = allSets.isEmpty()
+            ? List.of()
+            : setRepository.findPersonalRecordsByUserIdExcludingSession(userId, sessionId);
         Map<UUID, ExerciseBaseline> baselines = new HashMap<>();
         return allSets.stream()
             .map(set -> {
@@ -93,7 +97,7 @@ public class WorkoutSetService {
                     se.getId(),
                     id -> buildExerciseBaseline(allSets, se, userId, sessionId)
                 );
-                return mapToResponse(set, baseline, userId);
+                return mapToResponse(set, baseline, prs);
             })
             .collect(Collectors.toList());
     }
@@ -430,7 +434,24 @@ public class WorkoutSetService {
             
         String bucket = getBucketForReps(effectiveReps);
         List<com.trainingapp.training.dto.ExercisePrProjection> prs = setRepository.findPersonalRecordsByUserIdExcludingSession(userId, set.getSession().getId());
-        
+        return evaluatePrAgainstList(set, effectiveReps, bucket, prs);
+    }
+
+    private PrResult checkPrWithPreloadedPrs(WorkoutSet set, List<com.trainingapp.training.dto.ExercisePrProjection> prs) {
+        if (set.getWeightKg() == null || set.getRepsCompleted() == null) {
+            return new PrResult(false, null, null);
+        }
+
+        boolean isUnilateral = set.getSessionExercise().getExercise().isUnilateral();
+        int effectiveReps = isUnilateral
+            ? (set.getRepsCompletedRight() != null ? Math.min(set.getRepsCompleted(), set.getRepsCompletedRight()) : set.getRepsCompleted())
+            : set.getRepsCompleted();
+
+        String bucket = getBucketForReps(effectiveReps);
+        return evaluatePrAgainstList(set, effectiveReps, bucket, prs);
+    }
+
+    private PrResult evaluatePrAgainstList(WorkoutSet set, int effectiveReps, String bucket, List<com.trainingapp.training.dto.ExercisePrProjection> prs) {
         for (com.trainingapp.training.dto.ExercisePrProjection pr : prs) {
             if (pr.getExerciseId().equals(set.getSessionExercise().getExercise().getId()) && pr.getBucket().equals(bucket)) {
                 int weightComp = set.getWeightKg().compareTo(pr.getPrWeight());
@@ -462,7 +483,18 @@ public class WorkoutSetService {
         PrResult prResult = "SUSPICIOUS".equals(status)
             ? new PrResult(false, null, null)
             : checkPr(userId, set);
+        return buildSetResponse(set, status, prResult);
+    }
 
+    private WorkoutSetResponse mapToResponse(WorkoutSet set, ExerciseBaseline baseline, List<com.trainingapp.training.dto.ExercisePrProjection> prs) {
+        String status = calculatePerformanceStatus(set, baseline);
+        PrResult prResult = "SUSPICIOUS".equals(status)
+            ? new PrResult(false, null, null)
+            : checkPrWithPreloadedPrs(set, prs);
+        return buildSetResponse(set, status, prResult);
+    }
+
+    private WorkoutSetResponse buildSetResponse(WorkoutSet set, String status, PrResult prResult) {
         return new WorkoutSetResponse(
             set.getId(),
             set.getSession().getId(),

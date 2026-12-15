@@ -29,6 +29,7 @@ export class BodyWeightTrackerComponent implements OnInit {
 
   isLoading = signal(false);
   isSaving = signal(false);
+  readonly timeRanges: TimeRange[] = ['1M', '3M', '6M', '1Y', 'ALL'];
   activeRange = signal<TimeRange>('1M');
 
   startWeight = signal<number | null>(null);

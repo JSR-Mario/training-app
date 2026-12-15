@@ -59,7 +59,7 @@ class ExerciseServiceTest {
         when(exerciseRepository.findByIsPublicTrueAndIsDeletedFalse()).thenReturn(List.of());
         when(exerciseRepository.findByUserIdAndIsDeletedFalse(userId)).thenReturn(List.of(sampleExercise));
         when(exerciseRepository.findByUserIdOrIsPublic(userId)).thenReturn(List.of(sampleExercise));
-        when(ratingRepository.getAverageRatingsForExercises(any())).thenReturn(List.of());
+        when(ratingRepository.getAverageRatingsForExercises(eq(userId), any())).thenReturn(List.of());
         when(setRepository.findPersonalRecordsByUserId(userId)).thenReturn(List.of());
         List<ExerciseResponse> result = exerciseService.findAll(userId);
         assertThat(result).hasSize(1);
@@ -133,7 +133,7 @@ class ExerciseServiceTest {
         when(exerciseRepository.findByIdAndUserIdOrIsPublic(exerciseId, userId)).thenReturn(Optional.of(sampleExercise));
         when(exerciseRepository.existsByNameInUserScope(userId, "incline press", "rogue", true, exerciseId)).thenReturn(false);
         when(exerciseRepository.save(any())).thenReturn(sampleExercise);
-        when(ratingRepository.getAverageRatingsForExercises(any())).thenReturn(List.of());
+        when(ratingRepository.getAverageRatingsForExercises(eq(userId), any())).thenReturn(List.of());
         when(setRepository.findPersonalRecordsByUserId(userId)).thenReturn(List.of());
         ExerciseResponse result = exerciseService.update(userId, exerciseId,
                 new ExerciseRequest("  Incline Press  ", "Rogue", true, false, false, false));
@@ -189,7 +189,7 @@ class ExerciseServiceTest {
                 .thenReturn(List.of(exerciseId));
         when(exerciseRepository.findByIdIn(List.of(exerciseId)))
                 .thenReturn(List.of(sampleExercise));
-        when(ratingRepository.getAverageRatingsForExercises(any())).thenReturn(List.of());
+        when(ratingRepository.getAverageRatingsForExercises(eq(userId), any())).thenReturn(List.of());
         when(setRepository.findPersonalRecordsByUserId(userId)).thenReturn(List.of());
         List<ExerciseResponse> result = exerciseService.search(userId, "bench");
         assertThat(result).hasSize(1);
@@ -221,7 +221,7 @@ class ExerciseServiceTest {
     @Test
     void findById_success() {
         when(exerciseRepository.findByIdAndUserIdOrIsPublic(exerciseId, userId)).thenReturn(Optional.of(sampleExercise));
-        when(ratingRepository.getAverageRatingsForExercises(any())).thenReturn(List.of());
+        when(ratingRepository.getAverageRatingsForExercises(eq(userId), any())).thenReturn(List.of());
         when(setRepository.findPersonalRecordsByUserId(userId)).thenReturn(List.of());
 
         ExerciseResponse result = exerciseService.findById(userId, exerciseId);

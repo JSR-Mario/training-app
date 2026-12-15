@@ -5,8 +5,10 @@ import com.trainingapp.training.domain.DayTemplate;
 import com.trainingapp.training.domain.ProgramRating;
 import com.trainingapp.training.domain.TrainingProgram;
 import com.trainingapp.training.domain.WeekTemplate;
+import com.trainingapp.training.dto.DayTemplateResponse;
 import com.trainingapp.training.dto.ProgramRequest;
 import com.trainingapp.training.dto.ProgramResponse;
+import com.trainingapp.training.dto.ProgramStructureResponse;
 import com.trainingapp.training.exception.ResourceNotFoundException;
 import com.trainingapp.training.repository.DayExerciseRepository;
 import com.trainingapp.training.repository.DayTemplateRepository;
@@ -38,6 +40,15 @@ public class ProgramService {
     private final DayTemplateRepository dayTemplateRepository;
     private final DayExerciseRepository dayExerciseRepository;
     private final ProgramRatingRepository programRatingRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private DashboardCacheEvictor dashboardCacheEvictor;
+
+    private void evictDashboardCache(UUID userId) {
+        if (dashboardCacheEvictor != null) {
+            dashboardCacheEvictor.evictForUser(userId);
+        }
+    }
 
     public ProgramService(TrainingProgramRepository programRepository,
                           WeekTemplateRepository weekTemplateRepository,
@@ -159,6 +170,7 @@ public class ProgramService {
 
         TrainingProgram saved = programRepository.save(program);
         programRepository.deactivateAllOtherUserPrograms(userId, saved.getId());
+        evictDashboardCache(userId);
 
         return toResponse(saved, null, 0, null);
     }
@@ -191,6 +203,7 @@ public class ProgramService {
         if (saved.isActive()) {
             programRepository.deactivateAllOtherUserPrograms(userId, saved.getId());
         }
+        evictDashboardCache(userId);
 
         return findById(userId, saved.getId());
     }
@@ -200,6 +213,7 @@ public class ProgramService {
         TrainingProgram program = findOwned(userId, programId);
         program.setActive(false);
         TrainingProgram saved = programRepository.save(program);
+        evictDashboardCache(userId);
         return findById(userId, saved.getId());
     }
 
@@ -258,6 +272,7 @@ public class ProgramService {
             }
         }
 
+        evictDashboardCache(userId);
         return toResponse(savedProgram, null, 0, null);
     }
 
@@ -265,6 +280,7 @@ public class ProgramService {
     public void delete(UUID userId, UUID programId) {
         TrainingProgram program = findOwned(userId, programId);
         programRepository.delete(program);
+        evictDashboardCache(userId);
     }
 
     @Transactional
@@ -287,13 +303,36 @@ public class ProgramService {
         }
         TrainingProgram program = findOwnedOrPublic(userId, programId);
 
-        ProgramRating pr = new ProgramRating();
-        pr.setProgramId(program.getId());
-        pr.setUserId(userId);
+        ProgramRating pr = programRatingRepository.findFirstByProgramIdAndUserId(program.getId(), userId)
+                .orElseGet(() -> {
+                    ProgramRating created = new ProgramRating();
+                    created.setProgramId(program.getId());
+                    created.setUserId(userId);
+                    return created;
+                });
         pr.setRating(rating);
         programRatingRepository.save(pr);
 
         return findById(userId, program.getId());
+    }
+
+    @Transactional(readOnly = true)
+    public ProgramStructureResponse getStructure(UUID userId, UUID programId) {
+        TrainingProgram program = findOwnedOrPublic(userId, programId);
+        List<WeekTemplate> weeks = weekTemplateRepository.findByProgramId(program.getId());
+        if (weeks.isEmpty()) {
+            return new ProgramStructureResponse(program.getId(), List.of(), List.of());
+        }
+        List<UUID> weekIds = weeks.stream().map(WeekTemplate::getId).toList();
+        List<DayTemplate> days = dayTemplateRepository.findByWeekTemplateIdInOrderBySortOrderAsc(weekIds);
+        List<DayTemplateResponse> dayResponses = days.stream()
+                .map(d -> new DayTemplateResponse(d.getId(), d.getWeekTemplate().getId(), d.getName()))
+                .toList();
+        List<UUID> dayIds = days.stream().map(DayTemplate::getId).toList();
+        List<UUID> uniqueExerciseIds = dayIds.isEmpty()
+                ? List.of()
+                : dayExerciseRepository.findDistinctExerciseIdsByDayTemplateIdIn(dayIds);
+        return new ProgramStructureResponse(program.getId(), dayResponses, uniqueExerciseIds);
     }
 
     /** Package-private: validates program belongs to user or is public and user is admin/creator. */

@@ -5,7 +5,7 @@ import { RouterModule, Router, ActivatedRoute } from '@angular/router';
 import { WorkoutService } from '../../services/workout.service';
 import { ProgramService } from '../../../programs/services/program.service';
 import { TrainingProgram, WorkoutSessionResponse, DayTemplate, DayExercise } from '../../../../core/types/training.types';
-import { switchMap, of } from 'rxjs';
+import { switchMap, of, finalize } from 'rxjs';
 import { TutorialService } from '../../../../core/services/tutorial.service';
 
 @Component({
@@ -642,15 +642,23 @@ export class WorkoutDashboardComponent implements OnInit {
     }
   }
 
+  isStartingSession = signal(false);
+
   startDaySession(dayTemplateId: string) {
     const prog = this.activeProgram();
-    if (!prog) return;
-    
+    if (!prog || this.isStartingSession()) return;
+
+    this.isStartingSession.set(true);
+    const now = new Date();
+    const localDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
     this.workoutService.startSession({
       weekNumber: this.displayedWeek(),
       dayTemplateId: dayTemplateId,
-      performedOn: new Date().toISOString().split('T')[0]
-    }).subscribe({
+      performedOn: localDate
+    }).pipe(
+      finalize(() => this.isStartingSession.set(false))
+    ).subscribe({
       next: (session) => {
         this.router.navigate(['/workout', session.id]);
       },

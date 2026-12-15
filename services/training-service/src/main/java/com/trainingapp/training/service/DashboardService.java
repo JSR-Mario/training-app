@@ -60,35 +60,52 @@ public class DashboardService {
     }
 
     /**
+     * Resolves the current calendar date for the given IANA timezone, falling back to UTC.
+     */
+    public static LocalDate resolveToday(String timezone) {
+        ZoneId zoneId = ZoneId.of("UTC");
+        if (timezone != null && !timezone.isBlank()) {
+            try {
+                zoneId = ZoneId.of(timezone.trim());
+            } catch (Exception ignored) {
+                zoneId = ZoneId.of("UTC");
+            }
+        }
+        return LocalDate.now(zoneId);
+    }
+
+    /**
      * Builds the full dashboard summary for the given user using the specified time zone.
      *
      * @param userId   the authenticated user's UUID
      * @param timezone user's time zone ID (e.g. "America/Mexico_City"). Defaults to UTC if null or invalid.
      * @return a populated {@link DashboardSummaryResponse}
      */
-    @org.springframework.cache.annotation.Cacheable(value = "dashboardSummary:v1", key = "#userId.toString() + ':' + (#timezone != null ? #timezone : 'UTC')")
+    @org.springframework.cache.annotation.Cacheable(
+            value = "dashboardSummary:v1",
+            key = "#userId.toString() + ':' + T(com.trainingapp.training.service.DashboardService).resolveToday(#timezone).toString()"
+    )
     public DashboardSummaryResponse getSummary(UUID userId, String timezone) {
-        ZoneId zoneId;
-        if (timezone != null && !timezone.isBlank()) {
-            try {
-                zoneId = ZoneId.of(timezone.trim());
-            } catch (Exception e) {
-                zoneId = ZoneId.of("UTC");
-            }
-        } else {
-            zoneId = ZoneId.of("UTC");
-        }
-
-        LocalDate today = LocalDate.now(zoneId);
+        LocalDate today = resolveToday(timezone);
         LocalDate endOfThisWeek = today;
         LocalDate startOfThisWeek = today.minusDays(6);
 
         LocalDate endOfLastWeek = today.minusDays(7);
         LocalDate startOfLastWeek = today.minusDays(13);
+        LocalDate oneYearAgo = today.minusDays(364);
 
-        // ── Cardio ────────────────────────────────────────────────────────────
-        List<CardioLog> cardioThisWeek = cardioLogRepository.findByUserIdAndPerformedOnBetween(userId, startOfThisWeek, endOfThisWeek);
-        List<CardioLog> cardioLastWeek = cardioLogRepository.findByUserIdAndPerformedOnBetween(userId, startOfLastWeek, endOfLastWeek);
+        // Fetch 365-day ranges once and derive weekly windows in memory
+        List<WorkoutSession> yearSessions = sessionRepository.findByUserIdAndPerformedOnBetween(userId, oneYearAgo, today);
+        List<CardioLog> yearCardio = cardioLogRepository.findByUserIdAndPerformedOnBetween(userId, oneYearAgo, today);
+        List<BodyWeightEntry> yearWeights = bodyWeightRepository.findAllByUserIdAndDateBetweenOrderByDateAsc(userId, oneYearAgo, today);
+
+        // Cardio
+        List<CardioLog> cardioThisWeek = yearCardio.stream()
+                .filter(c -> !c.getPerformedOn().isBefore(startOfThisWeek) && !c.getPerformedOn().isAfter(endOfThisWeek))
+                .toList();
+        List<CardioLog> cardioLastWeek = yearCardio.stream()
+                .filter(c -> !c.getPerformedOn().isBefore(startOfLastWeek) && !c.getPerformedOn().isAfter(endOfLastWeek))
+                .toList();
 
         int cardioSessionsThisWeek = cardioThisWeek.size();
         int cardioMinutesThisWeek = cardioThisWeek.stream().mapToInt(CardioLog::getDurationMinutes).sum();
@@ -98,12 +115,16 @@ public class DashboardService {
         DashboardSummaryResponse.CardioSummary cardioSummary = new DashboardSummaryResponse.CardioSummary(
                 cardioSessionsThisWeek, cardioMinutesThisWeek, cardioPercentageChange);
 
-        // ── Weights ───────────────────────────────────────────────────────────
-        List<WorkoutSession> sessionsThisWeek = sessionRepository.findByUserIdAndPerformedOnBetween(userId, startOfThisWeek, endOfThisWeek);
+        // Weights (only count completed sessions)
+        List<WorkoutSession> completedYearSessions = yearSessions.stream()
+                .filter(s -> s.getCompletedAt() != null)
+                .toList();
+        int weightSessionsThisWeek = (int) completedYearSessions.stream()
+                .filter(s -> !s.getPerformedOn().isBefore(startOfThisWeek) && !s.getPerformedOn().isAfter(endOfThisWeek))
+                .count();
         List<WorkoutSet> setsThisWeek = setRepository.findByUserIdAndPerformedOnBetween(userId, startOfThisWeek, endOfThisWeek);
         List<WorkoutSet> setsLastWeek = setRepository.findByUserIdAndPerformedOnBetween(userId, startOfLastWeek, endOfLastWeek);
 
-        int weightSessionsThisWeek = sessionsThisWeek.size();
         double volumeThisWeek = computeVolume(setsThisWeek);
         double volumeLastWeek = computeVolume(setsLastWeek);
         double volumePercentageChange = calculatePercentageChange(volumeLastWeek, volumeThisWeek);
@@ -111,7 +132,7 @@ public class DashboardService {
         DashboardSummaryResponse.WeightsSummary weightsSummary = new DashboardSummaryResponse.WeightsSummary(
                 weightSessionsThisWeek, volumeThisWeek, volumePercentageChange);
 
-        // ── Body Weight ───────────────────────────────────────────────────────
+        // Body Weight
         java.util.Optional<com.trainingapp.training.domain.TrainingProgram> activeProgramOpt = programRepository.findByUserIdAndIsActiveTrue(userId);
         
         LocalDate weightStartDate;
@@ -139,14 +160,9 @@ public class DashboardService {
         DashboardSummaryResponse.BodyWeightSummary bodyWeightSummary = new DashboardSummaryResponse.BodyWeightSummary(
                 currentWeightKg, bodyWeightPercentageChange, absoluteChangeKg, timeframeLabel);
 
-        // ── Activity Calendar (last 365 days) ─────────────────────────────────
-        LocalDate oneYearAgo = today.minusDays(364);
-        List<WorkoutSession> yearSessions = sessionRepository.findByUserIdAndPerformedOnBetween(userId, oneYearAgo, today);
-        List<CardioLog> yearCardio = cardioLogRepository.findByUserIdAndPerformedOnBetween(userId, oneYearAgo, today);
-        List<BodyWeightEntry> yearWeights = bodyWeightRepository.findAllByUserIdAndDateBetweenOrderByDateAsc(userId, oneYearAgo, today);
-
+        // Activity Calendar (last 365 days)
         java.util.Map<LocalDate, Boolean> hasWorkout = new java.util.HashMap<>();
-        for (WorkoutSession s : yearSessions) hasWorkout.put(s.getPerformedOn(), true);
+        for (WorkoutSession s : completedYearSessions) hasWorkout.put(s.getPerformedOn(), true);
 
         java.util.Map<LocalDate, Boolean> hasCardio = new java.util.HashMap<>();
         for (CardioLog c : yearCardio) hasCardio.put(c.getPerformedOn(), true);
@@ -204,7 +220,7 @@ public class DashboardService {
         DashboardSummaryResponse.ExperienceSummary experienceSummary =
                 new DashboardSummaryResponse.ExperienceSummary(totalXp, level, curLevelXp, nxtLevelXp);
 
-        ProgramGoal activeGoal = programRepository.findByUserIdAndIsActiveTrue(userId)
+        ProgramGoal activeGoal = activeProgramOpt
                 .map(com.trainingapp.training.domain.TrainingProgram::getGoal)
                 .orElse(ProgramGoal.MAINTENANCE);
 

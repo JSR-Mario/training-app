@@ -3,10 +3,11 @@ import { CommonModule } from '@angular/common';
 import { ReactiveFormsModule, FormBuilder, FormGroup, Validators, FormControl } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { forkJoin, of } from 'rxjs';
-import { catchError } from 'rxjs/operators';
+import { catchError, switchMap } from 'rxjs/operators';
 import { WorkoutService } from '../../services/workout.service';
 import { ProgramService } from '../../../programs/services/program.service';
 import { ExerciseService } from '../../../exercises/services/exercise.service';
+import { DashboardService } from '../../../dashboard/services/dashboard.service';
 import { 
   WorkoutSessionResponse, 
   DayExercise, 
@@ -20,7 +21,6 @@ import {
 } from '../../../../core/types/training.types';
 import { ExerciseSearchComponent } from '../../../exercises/components/exercise-search/exercise-search.component';
 import { ExerciseFormComponent, ExerciseFormData } from '../../../exercises/components/exercise-form/exercise-form.component';
-import { BodyWeightService } from '../../../analytics/services/body-weight.service';
 import { AnalyticsService } from '../../../analytics/services/analytics.service';
 import { BaseChartDirective } from 'ng2-charts';
 import { ChartConfiguration } from 'chart.js';
@@ -1119,7 +1119,7 @@ export class ActiveWorkoutComponent implements OnInit, OnDestroy {
   private programService = inject(ProgramService);
   private fb = inject(FormBuilder);
   private exerciseService = inject(ExerciseService);
-  private bodyWeightService = inject(BodyWeightService);
+  private dashboardService = inject(DashboardService);
   private analyticsService = inject(AnalyticsService);
 
   /** Tracks which icon tooltip is currently visible. Key format: `${dayExerciseId}-${type}`. */
@@ -1134,6 +1134,21 @@ export class ActiveWorkoutComponent implements OnInit, OnDestroy {
   exercises = signal<DayExercise[]>([]);
   existingExerciseIds = computed(() => this.exercises().map(e => e.exerciseId));
   loggedSets = signal<WorkoutSetResponse[]>([]);
+  setsByExercise = computed<Map<string, WorkoutSetResponse[]>>(() => {
+    const map = new Map<string, WorkoutSetResponse[]>();
+    for (const s of this.loggedSets()) {
+      const list = map.get(s.sessionExerciseId);
+      if (list) {
+        list.push(s);
+      } else {
+        map.set(s.sessionExerciseId, [s]);
+      }
+    }
+    for (const list of map.values()) {
+      list.sort((a, b) => a.setNumber - b.setNumber);
+    }
+    return map;
+  });
 
   /**
    * DayExercise targeted by the sticky Log Set button.
@@ -1156,7 +1171,6 @@ export class ActiveWorkoutComponent implements OnInit, OnDestroy {
     return exercises.find(isIncomplete);
   });
   suggestions = signal<Map<string, ExerciseSuggestionResponse>>(new Map());
-  latestBodyWeight = signal<number | null>(null);
   isLoading = signal<boolean>(true);
   isLoggingSet = signal<boolean>(false);
   isLoggingExercise = signal<Set<string>>(new Set());
@@ -1771,7 +1785,10 @@ export class ActiveWorkoutComponent implements OnInit, OnDestroy {
     if (!this.timerInterval) {
       this.nowTimestamp.set(Date.now());
       this.timerInterval = setInterval(() => {
-        this.nowTimestamp.set(Date.now());
+        const s = this.session();
+        if (s && !s.completedAt && !s.pausedAt) {
+          this.nowTimestamp.set(Date.now());
+        }
       }, 1000);
     }
   }
@@ -1835,8 +1852,7 @@ export class ActiveWorkoutComponent implements OnInit, OnDestroy {
             forkJoin({
               sets: this.workoutService.getSets(id),
               exercises: this.workoutService.getSessionExercises(id),
-              suggestions: this.workoutService.getSuggestions(id).pipe(catchError(() => of([]))),
-              latestBW: this.bodyWeightService.getWeightEntries('2000-01-01', new Date().toISOString().split('T')[0]).pipe(catchError(() => of([])))
+              suggestions: this.workoutService.getSuggestions(id).pipe(catchError(() => of([])))
             }).subscribe({
               next: (res) => {
                 this.loggedSets.set(res.sets);
@@ -1844,11 +1860,6 @@ export class ActiveWorkoutComponent implements OnInit, OnDestroy {
                 const suggMap = new Map<string, ExerciseSuggestionResponse>();
                 res.suggestions.forEach(s => suggMap.set(s.dayExerciseId, s));
                 this.suggestions.set(suggMap);
-                
-                if (res.latestBW && res.latestBW.length > 0) {
-                  const sortedBW = [...res.latestBW].sort((a, b) => a.date.localeCompare(b.date));
-                  this.latestBodyWeight.set(sortedBW[sortedBW.length - 1].weightKg);
-                }
                 
                 // Map SessionExerciseResponse to DayExercise format for frontend compatibility
                 const mappedExercises: DayExercise[] = res.exercises.map(e => ({
@@ -1977,9 +1988,7 @@ export class ActiveWorkoutComponent implements OnInit, OnDestroy {
   }
 
   getSetsForExercise(exerciseId: string) {
-    return this.loggedSets()
-      .filter(s => s.sessionExerciseId === exerciseId)
-      .sort((a, b) => a.setNumber - b.setNumber);
+    return this.setsByExercise().get(exerciseId) ?? [];
   }
 
   getActiveExercise(): DayExercise | undefined {
@@ -2150,6 +2159,8 @@ export class ActiveWorkoutComponent implements OnInit, OnDestroy {
       name: formData.name,
       equipmentBrand: formData.equipmentBrand || undefined,
       unilateral: formData.unilateral,
+      spinalLoading: formData.spinalLoading || false,
+      isBodyweight: formData.isBodyweight || false,
       isPublic: formData.isPublic || false
     };
 
@@ -2294,15 +2305,21 @@ export class ActiveWorkoutComponent implements OnInit, OnDestroy {
 
     if (confirm(confirmMessage)) {
       this.isCompleting.set(true);
-      // Ensure notes are saved before completing if changed
-      this.saveNotes();
+      const currentNotes = this.notesControl.value || '';
+      const savedNotes = this.session()?.notes || '';
+      const saveNotes$ = currentNotes !== savedNotes
+        ? this.workoutService.updateSessionNotes(id, currentNotes).pipe(catchError(() => of(null)))
+        : of(null);
 
-      this.workoutService.completeSession(id).subscribe({
+      saveNotes$.pipe(
+        switchMap(() => this.workoutService.completeSession(id))
+      ).subscribe({
         next: () => {
+          this.dashboardService.invalidateCache();
           this.isCompleting.set(false);
           this.router.navigate(['/workout', id, 'summary']);
         },
-        error: (err) => {
+        error: (err: unknown) => {
           console.error('Error completing session', err);
           this.isCompleting.set(false);
           alert('Failed to complete session.');
@@ -2318,6 +2335,7 @@ export class ActiveWorkoutComponent implements OnInit, OnDestroy {
     if (confirm('Are you sure you want to cancel and delete this workout session?')) {
       this.workoutService.deleteSession(id).subscribe({
         next: () => {
+          this.dashboardService.invalidateCache();
           this.router.navigate(['/workout']);
         },
         error: (err) => {
