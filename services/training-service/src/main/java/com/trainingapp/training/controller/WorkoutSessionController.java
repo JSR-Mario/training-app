@@ -1,18 +1,21 @@
 package com.trainingapp.training.controller;
 
 import com.trainingapp.training.config.UserContext;
+import com.trainingapp.training.dto.SessionExerciseReorderRequest;
 import com.trainingapp.training.dto.WorkoutSessionRequest;
 import com.trainingapp.training.dto.WorkoutSessionResponse;
 import com.trainingapp.training.service.WorkoutSessionService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 import java.util.UUID;
 
 /** REST endpoints for workout sessions. */
+@Validated
 @RestController
 @RequestMapping("/api/v1/training/sessions")
 public class WorkoutSessionController {
@@ -93,10 +96,12 @@ public class WorkoutSessionController {
 
     @DeleteMapping("/{id}/exercises/{sessionExerciseId}")
     public ResponseEntity<Void> removeSessionExercise(
-            @PathVariable UUID id, 
+            @PathVariable UUID id,
             @PathVariable UUID sessionExerciseId,
-            @RequestParam(required = false, defaultValue = "false") boolean saveToDayTemplate) {
-        sessionService.removeSessionExercise(id, UserContext.getCurrentUserId(), sessionExerciseId, saveToDayTemplate);
+            @RequestParam(required = false, defaultValue = "false") boolean saveToDayTemplate,
+            @RequestParam(required = false, defaultValue = "false") boolean removeFromOtherDays) {
+        sessionService.removeSessionExercise(
+                id, UserContext.getCurrentUserId(), sessionExerciseId, saveToDayTemplate, removeFromOtherDays);
         return ResponseEntity.noContent().build();
     }
 
@@ -109,7 +114,7 @@ public class WorkoutSessionController {
     }
 
     @PatchMapping("/{id}/exercises/reorder")
-    public List<com.trainingapp.training.dto.SessionExerciseResponse> reorderSessionExercises(@PathVariable UUID id, @Valid @RequestBody List<com.trainingapp.training.dto.SessionExerciseReorderRequest> requests) {
+    public List<com.trainingapp.training.dto.SessionExerciseResponse> reorderSessionExercises(@PathVariable UUID id, @RequestBody List<@Valid SessionExerciseReorderRequest> requests) {
         return sessionService.reorderSessionExercises(id, UserContext.getCurrentUserId(), requests);
     }
 

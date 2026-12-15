@@ -1,4 +1,4 @@
-import { Component, OnInit, inject, signal, computed } from '@angular/core';
+import { Component, OnInit, ViewChild, inject, signal, computed } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { HabitService } from '../../services/habit.service';
 import { Habit, HabitRequest } from '../../models/habit.model';
@@ -113,6 +113,8 @@ import { HabitFormComponent } from '../../components/habit-form/habit-form.compo
 export class HabitListComponent implements OnInit {
   private habitService = inject(HabitService);
 
+  @ViewChild(HabitFormComponent) habitFormComponent?: HabitFormComponent;
+
   habits = signal<Habit[]>([]);
   loading = signal(true);
   
@@ -190,6 +192,9 @@ export class HabitListComponent implements OnInit {
     this.habitService.toggleLog(habit.id, today, today).subscribe({
       next: (updatedHabit) => {
         this.habits.update(list => list.map(h => h.id === habit.id ? updatedHabit : h));
+      },
+      error: (err) => {
+        console.error('Failed to toggle habit', err);
       }
     });
   }
@@ -214,6 +219,11 @@ export class HabitListComponent implements OnInit {
       next: () => {
         this.loadHabits();
         this.closeForm();
+      },
+      error: (err) => {
+        console.error('Failed to save habit', err);
+        this.habitFormComponent?.resetSubmitting();
+        alert(err.error?.detail || err.error?.message || 'Failed to save habit.');
       }
     });
   }
@@ -223,6 +233,9 @@ export class HabitListComponent implements OnInit {
       this.habitService.deleteHabit(habit.id).subscribe({
         next: () => {
           this.habits.update(list => list.filter(h => h.id !== habit.id));
+        },
+        error: (err) => {
+          console.error('Failed to delete habit', err);
         }
       });
     }

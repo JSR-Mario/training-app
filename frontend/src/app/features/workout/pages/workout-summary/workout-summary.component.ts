@@ -92,6 +92,9 @@ import { ChartConfiguration } from 'chart.js';
                         {{ ex.equipmentBrand }}
                       </span>
                     }
+                    @if (ex.unilateral) {
+                      <span class="px-1.5 py-0.5 text-[9px] font-bold bg-amber-500/20 text-amber-500 dark:text-amber-400 rounded-md border border-amber-500/30 shrink-0">UNI</span>
+                    }
                     @if (hasPrForExercise(ex.id)) {
                       <span class="ml-2 text-[10px] uppercase font-bold text-accent-pos bg-accent-pos/10 px-1.5 py-0.5 rounded border border-accent-pos/20">PR!</span>
                     }

@@ -80,4 +80,19 @@ class GatewayConfigTest {
         assertEquals("192.168.1.1", ip,
                 "Raw socket address should be used as final fallback");
     }
+
+    @Test
+    void shouldFallBackToRemoteAddressWhenForwardedHeaderIsBlank() {
+        MockServerHttpRequest request = MockServerHttpRequest
+                .get("/api/v1/auth/login")
+                .header("X-Forwarded-For", "   ")
+                .remoteAddress(new java.net.InetSocketAddress("192.168.1.1", 12345))
+                .build();
+        MockServerWebExchange exchange = MockServerWebExchange.from(request);
+
+        String ip = resolver.resolve(exchange).block();
+
+        assertEquals("192.168.1.1", ip,
+                "Whitespace-only X-Forwarded-For must fall back to socket address");
+    }
 }

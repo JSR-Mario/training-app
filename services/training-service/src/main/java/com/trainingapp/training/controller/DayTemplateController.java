@@ -1,18 +1,21 @@
 package com.trainingapp.training.controller;
 
 import com.trainingapp.training.config.UserContext;
+import com.trainingapp.training.dto.DayReorderRequest;
 import com.trainingapp.training.dto.DayTemplateRequest;
 import com.trainingapp.training.dto.DayTemplateResponse;
 import com.trainingapp.training.service.DayTemplateService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 import java.util.UUID;
 
 /** REST endpoints for day templates within a week. */
+@Validated
 @RestController
 @RequestMapping("/api/v1/training")
 public class DayTemplateController {
@@ -53,7 +56,7 @@ public class DayTemplateController {
 
     @PatchMapping("/weeks/{weekId}/days/reorder")
     public List<DayTemplateResponse> reorder(
-            @PathVariable UUID weekId, @Valid @RequestBody List<com.trainingapp.training.dto.DayReorderRequest> requests) {
+            @PathVariable UUID weekId, @RequestBody List<@Valid DayReorderRequest> requests) {
         return dayService.reorderDays(UserContext.getCurrentUserId(), weekId, requests);
     }
 }

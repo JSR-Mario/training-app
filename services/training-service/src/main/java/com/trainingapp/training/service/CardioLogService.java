@@ -20,6 +20,9 @@ public class CardioLogService {
 
     private final CardioLogRepository cardioLogRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private DashboardCacheEvictor dashboardCacheEvictor;
+
     public CardioLogService(CardioLogRepository cardioLogRepository) {
         this.cardioLogRepository = cardioLogRepository;
     }
@@ -34,6 +37,9 @@ public class CardioLogService {
         log.setPerformedOn(request.performedOn());
         
         CardioLog saved = cardioLogRepository.save(log);
+        if (dashboardCacheEvictor != null) {
+            dashboardCacheEvictor.evictForUser(userId);
+        }
         return mapToResponse(saved);
     }
 
@@ -58,6 +64,9 @@ public class CardioLogService {
         log.setPerformedOn(request.performedOn());
 
         CardioLog updated = cardioLogRepository.save(log);
+        if (dashboardCacheEvictor != null) {
+            dashboardCacheEvictor.evictForUser(userId);
+        }
         return mapToResponse(updated);
     }
 
@@ -71,6 +80,9 @@ public class CardioLogService {
         }
         
         cardioLogRepository.delete(log);
+        if (dashboardCacheEvictor != null) {
+            dashboardCacheEvictor.evictForUser(userId);
+        }
     }
 
     private CardioLogResponse mapToResponse(CardioLog log) {

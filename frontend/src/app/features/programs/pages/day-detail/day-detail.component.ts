@@ -76,6 +76,9 @@ import { Observable, forkJoin } from 'rxjs';
                     {{ selectedExercise()?.equipmentBrand }}
                   </span>
                 }
+                @if (selectedExercise()?.unilateral) {
+                  <span class="px-1.5 py-0.5 text-[9px] font-bold bg-amber-500/20 text-amber-500 dark:text-amber-400 rounded-md border border-amber-500/30 shrink-0">UNI</span>
+                }
               </div>
               <div class="flex gap-4">
                 <div class="flex-1">
@@ -211,6 +214,9 @@ import { Observable, forkJoin } from 'rxjs';
                             <span class="text-xs font-semibold px-2 py-0.5 rounded-md bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 border border-gray-300 dark:border-gray-700 font-sans tracking-normal font-normal">
                               {{ ex.equipmentBrand }}
                             </span>
+                          }
+                          @if (ex.unilateral) {
+                            <span class="px-1.5 py-0.5 text-[9px] font-bold bg-amber-500/20 text-amber-500 dark:text-amber-400 rounded-md border border-amber-500/30 font-sans tracking-normal shrink-0">UNI</span>
                           }
                           @for (target of getExerciseTargets(ex.exerciseId); track target) {
                             <span class="text-[10px] bg-gray-200 dark:bg-gray-700/60 text-gray-800 dark:text-gray-300 px-1.5 py-0.5 rounded border border-gray-300 dark:border-gray-600/50 uppercase">{{ target }}</span>

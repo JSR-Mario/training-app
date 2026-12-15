@@ -91,6 +91,10 @@ export class VerifyEmailComponent implements OnInit {
       return;
     }
 
+    if (typeof window !== 'undefined' && window.history?.replaceState) {
+      window.history.replaceState({}, document.title, window.location.pathname);
+    }
+
     this.authService.verifyEmail(token).subscribe({
       next: () => {
         this.isLoading.set(false);

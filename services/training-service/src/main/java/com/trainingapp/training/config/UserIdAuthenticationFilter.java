@@ -51,11 +51,17 @@ public class UserIdAuthenticationFilter extends OncePerRequestFilter {
         String userRoleHeader = request.getHeader(USER_ROLE_HEADER);
         
         if (userIdHeader != null && !userIdHeader.isBlank()) {
-            UUID userId = UUID.fromString(userIdHeader);
-            String role = (userRoleHeader != null && !userRoleHeader.isBlank()) ? userRoleHeader : "ROLE_USER";
-            
+            final UUID userId;
+            try {
+                userId = UUID.fromString(userIdHeader);
+            } catch (IllegalArgumentException ex) {
+                response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "Invalid X-User-Id header");
+                return;
+            }
+            String role = "ROLE_ADMIN".equals(userRoleHeader) ? "ROLE_ADMIN" : "ROLE_USER";
+
             UserIdAuthenticationToken authentication = new UserIdAuthenticationToken(
-                    userId, 
+                    userId,
                     List.of(new SimpleGrantedAuthority(role))
             );
             SecurityContextHolder.getContext().setAuthentication(authentication);

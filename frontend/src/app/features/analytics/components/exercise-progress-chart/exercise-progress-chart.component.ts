@@ -65,11 +65,14 @@ import { finalize } from 'rxjs';
                   [class.dark:bg-slate-700/60]="ex.id === selectedExerciseId()"
                   [class.text-accent-pos]="ex.id === selectedExerciseId()"
                   class="w-full text-left px-3 py-2 text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/40 flex items-center justify-between transition-colors">
-                  <span class="font-medium truncate inline-flex items-center gap-1">
+                  <span class="font-medium truncate inline-flex items-center gap-1.5 min-w-0">
                     @if (ex.isPublic) {
                       <svg class="w-3.5 h-3.5 text-purple-500 dark:text-purple-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064M15 20.488V18a2 2 0 012-2h3.064M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
                     }
-                    {{ ex.name }}
+                    <span class="truncate">{{ ex.name }}</span>
+                    @if (ex.unilateral) {
+                      <span class="px-1.5 py-0.5 text-[9px] font-bold bg-amber-500/20 text-amber-500 dark:text-amber-400 rounded-md border border-amber-500/30 shrink-0">UNI</span>
+                    }
                   </span>
                   @if (ex.equipmentBrand) {
                     <span class="text-xs text-slate-400 dark:text-slate-500 shrink-0 ml-2 font-normal">
@@ -254,7 +257,10 @@ export class ExerciseProgressChartComponent implements OnInit {
     const currentId = this.selectedExerciseId();
     const found = this.exercises().find(e => e.id === currentId);
     if (!found) return '';
-    return found.equipmentBrand ? `${found.name} (${found.equipmentBrand})` : found.name;
+    const parts: string[] = [];
+    if (found.equipmentBrand) parts.push(found.equipmentBrand);
+    if (found.unilateral) parts.push('UNI');
+    return parts.length > 0 ? `${found.name} (${parts.join(' - ')})` : found.name;
   });
 
   bestSetVolumeWeight = computed(() => {

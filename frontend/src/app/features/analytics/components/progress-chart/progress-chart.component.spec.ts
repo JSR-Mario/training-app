@@ -9,7 +9,7 @@ import { ProgressChartComponent } from './progress-chart.component';
 import { ProgramService } from '../../../programs/services/program.service';
 import { ExerciseService } from '../../../exercises/services/exercise.service';
 import { AnalyticsService } from '../../services/analytics.service';
-import { Exercise, TrainingProgram, WeekTemplate, DayTemplate } from '../../../../core/types/training.types';
+import { Exercise, TrainingProgram, DayTemplate } from '../../../../core/types/training.types';
 import { ExerciseProgressEntry } from '../../../../core/types/analytics.types';
 
 describe('ProgressChartComponent', () => {
@@ -32,12 +32,6 @@ describe('ProgressChartComponent', () => {
       createdAt: '2026-01-01T00:00:00Z',
       updatedAt: '2026-01-01T00:00:00Z'
     }
-  ];
-
-  const mockWeeks: WeekTemplate[] = [
-    { id: 'w-1', programId: 'prog-1', name: 'Week 1', days: [] },
-    { id: 'w-2', programId: 'prog-1', name: 'Week 2', days: [] },
-    { id: 'w-3', programId: 'prog-1', name: 'Week 3', days: [] }
   ];
 
   const mockDays: DayTemplate[] = [
@@ -71,18 +65,18 @@ describe('ProgressChartComponent', () => {
   ];
 
   beforeEach(async () => {
-    programServiceSpy = jasmine.createSpyObj('ProgramService', ['getPrograms', 'getWeeks', 'getDays', 'getDayExercises']);
+    programServiceSpy = jasmine.createSpyObj('ProgramService', ['getPrograms', 'getProgramStructure']);
     exerciseServiceSpy = jasmine.createSpyObj('ExerciseService', ['getExercises']);
-    analyticsServiceSpy = jasmine.createSpyObj('AnalyticsService', ['getExerciseProgress']);
+    analyticsServiceSpy = jasmine.createSpyObj('AnalyticsService', ['getBatchExerciseProgress']);
 
     programServiceSpy.getPrograms.and.returnValue(of(mockPrograms));
-    programServiceSpy.getWeeks.and.returnValue(of(mockWeeks));
-    programServiceSpy.getDays.and.returnValue(of(mockDays));
-    programServiceSpy.getDayExercises.and.returnValue(of([
-      { id: 'de-1', exerciseId: 'ex-1', sortOrder: 1, sets: 4, reps: 8 }
-    ]));
+    programServiceSpy.getProgramStructure.and.returnValue(of({
+      programId: 'prog-1',
+      days: mockDays,
+      uniqueExerciseIds: ['ex-1']
+    }));
     exerciseServiceSpy.getExercises.and.returnValue(of(mockCatalog));
-    analyticsServiceSpy.getExerciseProgress.and.returnValue(of(mockProgress));
+    analyticsServiceSpy.getBatchExerciseProgress.and.returnValue(of({ 'ex-1': mockProgress }));
 
     await TestBed.configureTestingModule({
       imports: [ProgressChartComponent],
@@ -141,5 +135,73 @@ describe('ProgressChartComponent', () => {
       { x: 0, y: 100 },
       { x: 1, y: 200 }
     ], 3)).toEqual([100, 200, 300]);
+  });
+
+  it('should keep bar chart type in default full mode', () => {
+    expect(component.chartType).toBe('bar');
+  });
+
+  it('should use line chart and relative y-axis bounds in miniMode for high volume progression', () => {
+    analyticsServiceSpy.getBatchExerciseProgress.and.returnValue(of({
+      'ex-1': [
+        { sessionDate: '2026-01-07', weekNumber: 1, dayTemplateId: 'd-1', maxWeightKg: 100, maxWeightReps: 8, totalVolumeKg: 220000, bestSetVolumeWeightKg: 100, bestSetVolumeReps: 8, totalSets: 4 },
+        { sessionDate: '2026-01-14', weekNumber: 2, dayTemplateId: 'd-2', maxWeightKg: 105, maxWeightReps: 8, totalVolumeKg: 228000, bestSetVolumeWeightKg: 105, bestSetVolumeReps: 8, totalSets: 4 },
+        { sessionDate: '2026-01-21', weekNumber: 3, dayTemplateId: 'd-3', maxWeightKg: 110, maxWeightReps: 8, totalVolumeKg: 236000, bestSetVolumeWeightKg: 110, bestSetVolumeReps: 8, totalSets: 4 }
+      ]
+    }));
+
+    const miniFixture = TestBed.createComponent(ProgressChartComponent);
+    const miniComponent = miniFixture.componentInstance;
+    miniFixture.componentRef.setInput('miniMode', true);
+    miniFixture.detectChanges();
+
+    expect(miniComponent.chartType).toBe('line');
+    expect(miniComponent.chartData.datasets.length).toBe(1);
+    expect(miniComponent.chartData.datasets[0].label).toBe('Trend');
+
+    const yScale = miniComponent.chartOptions?.scales?.['y'] as Record<string, unknown> | undefined;
+    expect(yScale).toBeDefined();
+    expect(yScale?.['beginAtZero']).toBeFalse();
+    expect(yScale?.['suggestedMin'] as number).toBeGreaterThan(200000);
+    expect(yScale?.['suggestedMax'] as number).toBeLessThan(250000);
+  });
+
+  it('should preserve minimum relative margin in miniMode when volume trend is nearly flat', () => {
+    analyticsServiceSpy.getBatchExerciseProgress.and.returnValue(of({
+      'ex-1': [
+        { sessionDate: '2026-01-07', weekNumber: 1, dayTemplateId: 'd-1', maxWeightKg: 100, maxWeightReps: 8, totalVolumeKg: 250000, bestSetVolumeWeightKg: 100, bestSetVolumeReps: 8, totalSets: 4 },
+        { sessionDate: '2026-01-14', weekNumber: 2, dayTemplateId: 'd-2', maxWeightKg: 100, maxWeightReps: 8, totalVolumeKg: 250200, bestSetVolumeWeightKg: 100, bestSetVolumeReps: 8, totalSets: 4 },
+        { sessionDate: '2026-01-21', weekNumber: 3, dayTemplateId: 'd-3', maxWeightKg: 100, maxWeightReps: 8, totalVolumeKg: 250400, bestSetVolumeWeightKg: 100, bestSetVolumeReps: 8, totalSets: 4 }
+      ]
+    }));
+
+    const miniFixture = TestBed.createComponent(ProgressChartComponent);
+    const miniComponent = miniFixture.componentInstance;
+    miniFixture.componentRef.setInput('miniMode', true);
+    miniFixture.detectChanges();
+
+    const yScale = miniComponent.chartOptions?.scales?.['y'] as Record<string, unknown> | undefined;
+    expect(yScale?.['beginAtZero']).toBeFalse();
+    expect(yScale?.['suggestedMin'] as number).toBeLessThanOrEqual(238000);
+    expect(yScale?.['suggestedMax'] as number).toBeGreaterThanOrEqual(262000);
+  });
+
+  it('should clamp miniMode y-axis bounds cleanly when all volumes are zero', () => {
+    analyticsServiceSpy.getBatchExerciseProgress.and.returnValue(of({
+      'ex-1': [
+        { sessionDate: '2026-01-07', weekNumber: 1, dayTemplateId: 'd-1', maxWeightKg: 0, maxWeightReps: 10, totalVolumeKg: 0, bestSetVolumeWeightKg: 0, bestSetVolumeReps: 10, totalSets: 3 },
+        { sessionDate: '2026-01-14', weekNumber: 2, dayTemplateId: 'd-2', maxWeightKg: 0, maxWeightReps: 10, totalVolumeKg: 0, bestSetVolumeWeightKg: 0, bestSetVolumeReps: 10, totalSets: 3 },
+        { sessionDate: '2026-01-21', weekNumber: 3, dayTemplateId: 'd-3', maxWeightKg: 0, maxWeightReps: 10, totalVolumeKg: 0, bestSetVolumeWeightKg: 0, bestSetVolumeReps: 10, totalSets: 3 }
+      ]
+    }));
+
+    const miniFixture = TestBed.createComponent(ProgressChartComponent);
+    const miniComponent = miniFixture.componentInstance;
+    miniFixture.componentRef.setInput('miniMode', true);
+    miniFixture.detectChanges();
+
+    const yScale = miniComponent.chartOptions?.scales?.['y'] as Record<string, unknown> | undefined;
+    expect(yScale?.['suggestedMin']).toBe(0);
+    expect(yScale?.['suggestedMax']).toBe(10);
   });
 });

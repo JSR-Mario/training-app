@@ -12,7 +12,13 @@ import jakarta.validation.constraints.Size;
  * @param password plain-text password (8-72 characters); hashed before storage
  */
 public record RegisterRequest(
-        @NotBlank @Size(min = 3, max = 100) String username,
+        @NotBlank
+        @Size(min = 3, max = 100)
+        @jakarta.validation.constraints.Pattern(
+                regexp = "^[a-zA-Z0-9_.-]+$",
+                message = "Username may only contain letters, numbers, underscores, dots, and hyphens"
+        )
+        String username,
         @NotBlank @Email @Size(max = 255) String email,
         @NotBlank 
         @Size(min = 8, max = 72) 

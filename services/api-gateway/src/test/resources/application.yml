@@ -23,4 +23,4 @@ management:
 
 app:
   jwt:
-    secret: a-very-long-test-secret-key-that-is-at-least-32-bytes-long-for-hmac-sha256
+    secret: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef

@@ -44,9 +44,9 @@ public class CacheConfig implements CachingConfigurer {
 
         return RedisCacheManager.builder(connectionFactory)
                 .cacheDefaults(config)
-                .withCacheConfiguration("exercisesCatalog:global", config.entryTtl(Duration.ofHours(24)))
-                .withCacheConfiguration("userExerciseProjections", config.entryTtl(Duration.ofMinutes(15)))
-                .withCacheConfiguration("dashboardSummary", config.entryTtl(Duration.ofHours(1)))
+                .withCacheConfiguration("exercisesCatalog:global:v1", config.entryTtl(Duration.ofHours(24)))
+                .withCacheConfiguration("userExerciseProjections:v1", config.entryTtl(Duration.ofMinutes(15)))
+                .withCacheConfiguration("dashboardSummary:v1", config.entryTtl(Duration.ofHours(1)))
                 .build();
     }
 

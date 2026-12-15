@@ -3,14 +3,16 @@ import { CommonModule } from '@angular/common';
 import { ReactiveFormsModule, FormBuilder, FormGroup, Validators, FormControl } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { forkJoin, of } from 'rxjs';
-import { catchError } from 'rxjs/operators';
+import { catchError, switchMap } from 'rxjs/operators';
 import { WorkoutService } from '../../services/workout.service';
 import { ProgramService } from '../../../programs/services/program.service';
 import { ExerciseService } from '../../../exercises/services/exercise.service';
+import { DashboardService } from '../../../dashboard/services/dashboard.service';
 import { 
   WorkoutSessionResponse, 
   DayExercise, 
   WorkoutSetResponse,
+  SetPerformanceStatus,
   Exercise,
   ExerciseSuggestionResponse,
   SessionExerciseRequest,
@@ -19,7 +21,6 @@ import {
 } from '../../../../core/types/training.types';
 import { ExerciseSearchComponent } from '../../../exercises/components/exercise-search/exercise-search.component';
 import { ExerciseFormComponent, ExerciseFormData } from '../../../exercises/components/exercise-form/exercise-form.component';
-import { BodyWeightService } from '../../../analytics/services/body-weight.service';
 import { AnalyticsService } from '../../../analytics/services/analytics.service';
 import { BaseChartDirective } from 'ng2-charts';
 import { ChartConfiguration } from 'chart.js';
@@ -178,6 +179,9 @@ import { DayVolumeEntry } from '../../../../core/types/analytics.types';
                           @if (item.equipmentBrand) {
                             <span class="text-[10px] text-gray-500 dark:text-gray-400 font-normal shrink-0">({{ item.equipmentBrand }})</span>
                           }
+                          @if (item.unilateral) {
+                            <span class="px-1 py-0.5 text-[8px] font-bold bg-amber-500/20 text-amber-500 dark:text-amber-400 rounded border border-amber-500/30 shrink-0">UNI</span>
+                          }
                         </span>
                       </div>
                       <span class="text-[11px] font-mono shrink-0"
@@ -252,6 +256,9 @@ import { DayVolumeEntry } from '../../../../core/types/analytics.types';
                             <span class="inline-flex items-center text-xs font-semibold px-2 py-0.5 rounded-md bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 border border-gray-300 dark:border-gray-700 tracking-normal font-normal">
                               {{ ex.equipmentBrand }}
                             </span>
+                          }
+                          @if (ex.unilateral) {
+                            <span class="px-1.5 py-0.5 text-[9px] font-bold bg-amber-500/20 text-amber-500 dark:text-amber-400 rounded-md border border-amber-500/30 tracking-normal shrink-0">UNI</span>
                           }
                         </h2>
 
@@ -413,6 +420,14 @@ import { DayVolumeEntry } from '../../../../core/types/analytics.types';
                                     {{ set.repsCompleted }}
                                   }
                                   <span class="text-xs uppercase" [ngClass]="getPerfSubtextClass(set.performanceStatus)">reps</span>
+                                  @if (set.performanceStatus === 'SUSPICIOUS') {
+                                    <span class="ml-2 inline-flex items-center gap-1 text-[10px] uppercase font-bold text-amber-600 dark:text-amber-400 bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 rounded" title="Unusual value (>60% change)">
+                                      <svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                                      </svg>
+                                      Check Input
+                                    </span>
+                                  }
                                   @if (set.performanceStatus === 'CRITICAL') {
                                     <span class="ml-2 text-[10px] uppercase font-bold text-accent-neg bg-accent-neg/10 border border-accent-neg/20 px-1.5 py-0.5 rounded">Perf Drop</span>
                                   }
@@ -587,6 +602,9 @@ import { DayVolumeEntry } from '../../../../core/types/analytics.types';
                                   {{ selectedExercise()?.equipmentBrand }}
                                 </span>
                               }
+                              @if (selectedExercise()?.unilateral) {
+                                <span class="px-1.5 py-0.5 text-[9px] font-bold bg-amber-500/20 text-amber-500 dark:text-amber-400 rounded-md border border-amber-500/30 shrink-0">UNI</span>
+                              }
                             </div>
                             <div>
                               <label for="setsInput" class="block text-sm font-medium text-gray-600 dark:text-gray-300 mb-1">Sets</label>
@@ -737,6 +755,9 @@ import { DayVolumeEntry } from '../../../../core/types/analytics.types';
                   {{ ex.equipmentBrand }}
                 </span>
               }
+              @if (ex.unilateral) {
+                <span class="px-1.5 py-0.5 text-[9px] font-bold bg-amber-500/20 text-amber-500 dark:text-amber-400 rounded-md border border-amber-500/30 shrink-0">UNI</span>
+              }
               <span class="text-gray-500 dark:text-gray-400 font-normal">Options</span>
             </h3>
             <div class="space-y-4">
@@ -784,6 +805,9 @@ import { DayVolumeEntry } from '../../../../core/types/analytics.types';
                           <span>{{ item.exerciseName }}</span>
                           @if (item.equipmentBrand) {
                             <span class="text-[10px] text-gray-500 dark:text-gray-400 font-normal">({{ item.equipmentBrand }})</span>
+                          }
+                          @if (item.unilateral) {
+                            <span class="px-1 py-0.5 text-[8px] font-bold bg-amber-500/20 text-amber-500 dark:text-amber-400 rounded border border-amber-500/30 shrink-0">UNI</span>
                           }
                         </span>
                       </div>
@@ -847,6 +871,9 @@ import { DayVolumeEntry } from '../../../../core/types/analytics.types';
                     {{ ex.equipmentBrand }}
                   </span>
                 }
+                @if (ex.unilateral) {
+                  <span class="px-1.5 py-0.5 text-[9px] font-bold bg-amber-500/20 text-amber-500 dark:text-amber-400 rounded-md border border-amber-500/30 shrink-0">UNI</span>
+                }
               </h3>
               <div class="flex-1 overflow-y-auto min-h-0">
                 <app-exercise-search [excludeIds]="existingExerciseIds()" (exerciseSelected)="onReplaceExerciseSelected($event)"></app-exercise-search>
@@ -866,6 +893,9 @@ import { DayVolumeEntry } from '../../../../core/types/analytics.types';
                       @if (ex.equipmentBrand) {
                         <span class="text-xs text-gray-400 dark:text-gray-500 font-normal">({{ ex.equipmentBrand }})</span>
                       }
+                      @if (ex.unilateral) {
+                        <span class="px-1 py-0.5 text-[8px] font-bold bg-amber-500/20 text-amber-500 dark:text-amber-400 rounded border border-amber-500/30 shrink-0">UNI</span>
+                      }
                     </span>
                   </div>
                   <div class="flex items-center gap-2 text-accent-pos font-bold">
@@ -879,6 +909,9 @@ import { DayVolumeEntry } from '../../../../core/types/analytics.types';
                         <span class="inline-flex items-center text-xs font-semibold px-2 py-0.5 rounded-md bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 border border-gray-300 dark:border-gray-700 font-normal">
                           {{ replaceTargetExercise()?.equipmentBrand }}
                         </span>
+                      }
+                      @if (replaceTargetExercise()?.unilateral) {
+                        <span class="px-1.5 py-0.5 text-[9px] font-bold bg-amber-500/20 text-amber-500 dark:text-amber-400 rounded-md border border-amber-500/30 shrink-0">UNI</span>
                       }
                     </span>
                   </div>
@@ -1032,20 +1065,38 @@ import { DayVolumeEntry } from '../../../../core/types/analytics.types';
                 Warning: {{ getSetsForExercise(exId).length }} logged set(s) for this exercise will also be deleted.
               </div>
             }
-            <div class="flex items-center gap-3 pt-1 mb-4">
-              <label class="relative inline-flex items-center cursor-pointer">
-                <input
-                  type="checkbox"
-                  [checked]="confirmRemoveSaveToDayTemplate()"
-                  (change)="confirmRemoveSaveToDayTemplate.set($any($event.target).checked)"
-                  class="sr-only peer"
-                  id="removeSaveToDayTemplate"
-                >
-                <div class="w-11 h-6 bg-gray-300 dark:bg-gray-700 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-accent-pos rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-accent-pos"></div>
-              </label>
-              <label for="removeSaveToDayTemplate" class="text-sm font-medium text-gray-700 dark:text-gray-300 cursor-pointer">
-                Update Program Routine (Day Template)
-              </label>
+            <div class="space-y-3 pt-1 mb-5">
+              <div class="flex items-center gap-3">
+                <label class="relative inline-flex items-center cursor-pointer shrink-0">
+                  <input
+                    type="checkbox"
+                    [checked]="confirmRemoveSaveToDayTemplate()"
+                    (change)="onToggleRemoveSaveToDayTemplate($any($event.target).checked)"
+                    class="sr-only peer"
+                    id="removeSaveToDayTemplate"
+                  >
+                  <div class="w-11 h-6 bg-gray-300 dark:bg-gray-700 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-accent-pos rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-accent-pos"></div>
+                </label>
+                <label for="removeSaveToDayTemplate" class="text-sm font-medium text-gray-700 dark:text-gray-300 cursor-pointer">
+                  Remove permanently from this day ({{ session()?.dayTemplateName || 'Day Template' }})
+                </label>
+              </div>
+
+              <div class="flex items-center gap-3">
+                <label class="relative inline-flex items-center cursor-pointer shrink-0">
+                  <input
+                    type="checkbox"
+                    [checked]="confirmRemoveFromOtherDays()"
+                    (change)="onToggleRemoveFromOtherDays($any($event.target).checked)"
+                    class="sr-only peer"
+                    id="removeFromOtherDays"
+                  >
+                  <div class="w-11 h-6 bg-gray-300 dark:bg-gray-700 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-accent-pos rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-accent-pos"></div>
+                </label>
+                <label for="removeFromOtherDays" class="text-sm font-medium text-gray-700 dark:text-gray-300 cursor-pointer">
+                  Also remove from all other days in program
+                </label>
+              </div>
             </div>
             <div class="flex justify-end gap-3 pt-2 border-t border-gray-200 dark:border-gray-700/60">
               <button type="button" (click)="cancelRemoveExercise()" class="px-4 py-2 text-gray-500 hover:text-black dark:hover:text-white transition-colors text-sm">Cancel</button>
@@ -1068,7 +1119,7 @@ export class ActiveWorkoutComponent implements OnInit, OnDestroy {
   private programService = inject(ProgramService);
   private fb = inject(FormBuilder);
   private exerciseService = inject(ExerciseService);
-  private bodyWeightService = inject(BodyWeightService);
+  private dashboardService = inject(DashboardService);
   private analyticsService = inject(AnalyticsService);
 
   /** Tracks which icon tooltip is currently visible. Key format: `${dayExerciseId}-${type}`. */
@@ -1083,6 +1134,21 @@ export class ActiveWorkoutComponent implements OnInit, OnDestroy {
   exercises = signal<DayExercise[]>([]);
   existingExerciseIds = computed(() => this.exercises().map(e => e.exerciseId));
   loggedSets = signal<WorkoutSetResponse[]>([]);
+  setsByExercise = computed<Map<string, WorkoutSetResponse[]>>(() => {
+    const map = new Map<string, WorkoutSetResponse[]>();
+    for (const s of this.loggedSets()) {
+      const list = map.get(s.sessionExerciseId);
+      if (list) {
+        list.push(s);
+      } else {
+        map.set(s.sessionExerciseId, [s]);
+      }
+    }
+    for (const list of map.values()) {
+      list.sort((a, b) => a.setNumber - b.setNumber);
+    }
+    return map;
+  });
 
   /**
    * DayExercise targeted by the sticky Log Set button.
@@ -1105,7 +1171,6 @@ export class ActiveWorkoutComponent implements OnInit, OnDestroy {
     return exercises.find(isIncomplete);
   });
   suggestions = signal<Map<string, ExerciseSuggestionResponse>>(new Map());
-  latestBodyWeight = signal<number | null>(null);
   isLoading = signal<boolean>(true);
   isLoggingSet = signal<boolean>(false);
   isLoggingExercise = signal<Set<string>>(new Set());
@@ -1230,7 +1295,8 @@ export class ActiveWorkoutComponent implements OnInit, OnDestroy {
   editingTargetExerciseId = signal<string | null>(null);
   isSavingTargets = signal<boolean>(false);
   confirmRemoveExerciseId = signal<string | null>(null);
-  confirmRemoveSaveToDayTemplate = signal<boolean>(true);
+  confirmRemoveSaveToDayTemplate = signal<boolean>(false);
+  confirmRemoveFromOtherDays = signal<boolean>(false);
   isRemovingExercise = signal<boolean>(false);
 
   editingTargetExercise = computed(() => {
@@ -1472,12 +1538,29 @@ export class ActiveWorkoutComponent implements OnInit, OnDestroy {
 
   promptRemoveExercise(exId: string) {
     this.closeOptionsModal();
-    this.confirmRemoveSaveToDayTemplate.set(true);
+    this.confirmRemoveSaveToDayTemplate.set(false);
+    this.confirmRemoveFromOtherDays.set(false);
     this.confirmRemoveExerciseId.set(exId);
   }
 
   cancelRemoveExercise() {
     this.confirmRemoveExerciseId.set(null);
+    this.confirmRemoveSaveToDayTemplate.set(false);
+    this.confirmRemoveFromOtherDays.set(false);
+  }
+
+  onToggleRemoveSaveToDayTemplate(checked: boolean) {
+    this.confirmRemoveSaveToDayTemplate.set(checked);
+    if (!checked) {
+      this.confirmRemoveFromOtherDays.set(false);
+    }
+  }
+
+  onToggleRemoveFromOtherDays(checked: boolean) {
+    this.confirmRemoveFromOtherDays.set(checked);
+    if (checked) {
+      this.confirmRemoveSaveToDayTemplate.set(true);
+    }
   }
 
   getExerciseName(exId: string): string {
@@ -1489,10 +1572,17 @@ export class ActiveWorkoutComponent implements OnInit, OnDestroy {
     if (!sessionId || !exId || this.isRemovingExercise()) return;
 
     this.isRemovingExercise.set(true);
-    this.workoutService.removeSessionExercise(sessionId, exId, this.confirmRemoveSaveToDayTemplate()).subscribe({
+    this.workoutService.removeSessionExercise(
+      sessionId,
+      exId,
+      this.confirmRemoveSaveToDayTemplate(),
+      this.confirmRemoveFromOtherDays()
+    ).subscribe({
       next: () => {
         this.isRemovingExercise.set(false);
         this.confirmRemoveExerciseId.set(null);
+        this.confirmRemoveSaveToDayTemplate.set(false);
+        this.confirmRemoveFromOtherDays.set(false);
         this.loadWorkoutData();
       },
       error: (err) => {
@@ -1557,6 +1647,26 @@ export class ActiveWorkoutComponent implements OnInit, OnDestroy {
         if (idx !== -1) {
           currentSets[idx] = updatedSet;
           this.loggedSets.set(currentSets);
+          const nextForm = this.forms.get(exId);
+          if (nextForm) {
+            const exerciseSets = this.getSetsForExercise(exId);
+            const isLastSet = exerciseSets.length > 0 && exerciseSets[exerciseSets.length - 1].id === updatedSet.id;
+            const oldDisplayWeight = this.getDisplayWeight(originalSet.weightKg, exId);
+            const currentFormWeight = nextForm.value.weightKg != null ? String(nextForm.value.weightKg) : '';
+            if (isLastSet || currentFormWeight === oldDisplayWeight) {
+              const updatedDisplayWeight = updatedSet.weightKg != null
+                ? (unit === 'lb'
+                    ? parseFloat((updatedSet.weightKg * 2.20462).toFixed(1)).toString()
+                    : updatedSet.weightKg.toString())
+                : '';
+              nextForm.patchValue({
+                weightKg: updatedDisplayWeight,
+                repsCompleted: updatedSet.repsCompleted ?? nextForm.value.repsCompleted,
+                repsCompletedRight: updatedSet.repsCompletedRight ?? nextForm.value.repsCompletedRight
+              });
+            }
+          }
+          this.refreshSessionSets();
         } else {
            this.loadWorkoutData();
         }
@@ -1675,7 +1785,10 @@ export class ActiveWorkoutComponent implements OnInit, OnDestroy {
     if (!this.timerInterval) {
       this.nowTimestamp.set(Date.now());
       this.timerInterval = setInterval(() => {
-        this.nowTimestamp.set(Date.now());
+        const s = this.session();
+        if (s && !s.completedAt && !s.pausedAt) {
+          this.nowTimestamp.set(Date.now());
+        }
       }, 1000);
     }
   }
@@ -1739,8 +1852,7 @@ export class ActiveWorkoutComponent implements OnInit, OnDestroy {
             forkJoin({
               sets: this.workoutService.getSets(id),
               exercises: this.workoutService.getSessionExercises(id),
-              suggestions: this.workoutService.getSuggestions(id).pipe(catchError(() => of([]))),
-              latestBW: this.bodyWeightService.getWeightEntries('2000-01-01', new Date().toISOString().split('T')[0]).pipe(catchError(() => of([])))
+              suggestions: this.workoutService.getSuggestions(id).pipe(catchError(() => of([])))
             }).subscribe({
               next: (res) => {
                 this.loggedSets.set(res.sets);
@@ -1748,11 +1860,6 @@ export class ActiveWorkoutComponent implements OnInit, OnDestroy {
                 const suggMap = new Map<string, ExerciseSuggestionResponse>();
                 res.suggestions.forEach(s => suggMap.set(s.dayExerciseId, s));
                 this.suggestions.set(suggMap);
-                
-                if (res.latestBW && res.latestBW.length > 0) {
-                  const sortedBW = [...res.latestBW].sort((a, b) => a.date.localeCompare(b.date));
-                  this.latestBodyWeight.set(sortedBW[sortedBW.length - 1].weightKg);
-                }
                 
                 // Map SessionExerciseResponse to DayExercise format for frontend compatibility
                 const mappedExercises: DayExercise[] = res.exercises.map(e => ({
@@ -1774,10 +1881,10 @@ export class ActiveWorkoutComponent implements OnInit, OnDestroy {
                 this.exercises.set(sorted);
                 this.initForms(sorted);
                 
-                // Auto-collapse completed exercises on load
+                // Auto-collapse completed exercises on load unless a suspicious set needs review
                 sorted.forEach(ex => {
                   const setsLogged = this.getSetsForExercise(ex.id).length;
-                  if (setsLogged >= (ex.sets || 1)) {
+                  if (setsLogged >= (ex.sets || 1) && !this.hasSuspiciousSetForExercise(ex.id)) {
                     this.collapsedExercises.add(ex.id);
                   }
                 });
@@ -1881,9 +1988,7 @@ export class ActiveWorkoutComponent implements OnInit, OnDestroy {
   }
 
   getSetsForExercise(exerciseId: string) {
-    return this.loggedSets()
-      .filter(s => s.sessionExerciseId === exerciseId)
-      .sort((a, b) => a.setNumber - b.setNumber);
+    return this.setsByExercise().get(exerciseId) ?? [];
   }
 
   getActiveExercise(): DayExercise | undefined {
@@ -1935,6 +2040,12 @@ export class ActiveWorkoutComponent implements OnInit, OnDestroy {
     );
   }
 
+  hasSuspiciousSetForExercise(sessionExerciseId: string): boolean {
+    return this.getSetsForExercise(sessionExerciseId).some(
+      set => set.performanceStatus === 'SUSPICIOUS'
+    );
+  }
+
   getSuggestion(dayExerciseId: string) {
     return this.suggestions().get(dayExerciseId);
   }
@@ -1955,7 +2066,8 @@ export class ActiveWorkoutComponent implements OnInit, OnDestroy {
     return targetSet;
   }
 
-  getPerfContainerClass(status: 'GOOD' | 'WARNING' | 'CRITICAL' | 'WARMUP' | undefined): string {
+  getPerfContainerClass(status: SetPerformanceStatus | undefined): string {
+    if (status === 'SUSPICIOUS') return 'border-amber-500/50 bg-amber-500/10';
     if (status === 'CRITICAL') return 'border-accent-neg/50 bg-accent-neg/10';
     if (status === 'WARNING') return 'border-accent-pos/50 bg-accent-pos/10';
     if (status === 'WARMUP') return 'border-gray-300 dark:border-gray-600';
@@ -1963,7 +2075,8 @@ export class ActiveWorkoutComponent implements OnInit, OnDestroy {
     return 'border-gray-300 dark:border-gray-600';
   }
 
-  getPerfBadgeClass(status: 'GOOD' | 'WARNING' | 'CRITICAL' | 'WARMUP' | undefined): string {
+  getPerfBadgeClass(status: SetPerformanceStatus | undefined): string {
+    if (status === 'SUSPICIOUS') return 'bg-amber-500/20 text-amber-600 dark:text-amber-400 border-amber-500/30';
     if (status === 'CRITICAL') return 'bg-accent-neg/20 text-accent-neg border-accent-neg/30';
     if (status === 'WARNING') return 'bg-accent-pos/20 text-accent-pos border-accent-pos/30';
     if (status === 'WARMUP') return 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400 border-gray-300 dark:border-gray-600';
@@ -1971,7 +2084,8 @@ export class ActiveWorkoutComponent implements OnInit, OnDestroy {
     return 'bg-gray-200 dark:bg-gray-700 text-gray-800 dark:text-gray-200 border-gray-300 dark:border-gray-600';
   }
 
-  getPerfTextClass(status: 'GOOD' | 'WARNING' | 'CRITICAL' | 'WARMUP' | undefined): string {
+  getPerfTextClass(status: SetPerformanceStatus | undefined): string {
+    if (status === 'SUSPICIOUS') return 'text-amber-600 dark:text-amber-400';
     if (status === 'CRITICAL') return 'text-accent-neg';
     if (status === 'WARNING') return 'text-accent-pos';
     if (status === 'WARMUP') return 'text-gray-600 dark:text-gray-400 font-medium';
@@ -1979,7 +2093,8 @@ export class ActiveWorkoutComponent implements OnInit, OnDestroy {
     return 'text-gray-800 dark:text-gray-200';
   }
 
-  getPerfSubtextClass(status: 'GOOD' | 'WARNING' | 'CRITICAL' | 'WARMUP' | undefined): string {
+  getPerfSubtextClass(status: SetPerformanceStatus | undefined): string {
+    if (status === 'SUSPICIOUS') return 'text-amber-600/70 dark:text-amber-400/70';
     if (status === 'CRITICAL') return 'text-accent-neg/70';
     if (status === 'WARNING') return 'text-accent-pos/70';
     if (status === 'WARMUP') return 'text-gray-400 dark:text-gray-500';
@@ -2044,6 +2159,8 @@ export class ActiveWorkoutComponent implements OnInit, OnDestroy {
       name: formData.name,
       equipmentBrand: formData.equipmentBrand || undefined,
       unilateral: formData.unilateral,
+      spinalLoading: formData.spinalLoading || false,
+      isBodyweight: formData.isBodyweight || false,
       isPublic: formData.isPublic || false
     };
 
@@ -2109,6 +2226,9 @@ export class ActiveWorkoutComponent implements OnInit, OnDestroy {
     this.workoutService.logSet(id, request).subscribe({
       next: (newSet) => {
         this.loggedSets.update(sets => [...sets, newSet]);
+        if (currentSets.length > 0) {
+          this.refreshSessionSets();
+        }
         this.isLoggingExercise.update(set => {
           const next = new Set(set);
           next.delete(ex.id);
@@ -2134,10 +2254,20 @@ export class ActiveWorkoutComponent implements OnInit, OnDestroy {
       this.workoutService.deleteSet(setId).subscribe({
         next: () => {
           this.loggedSets.update(sets => sets.filter(s => s.id !== setId));
+          this.refreshSessionSets();
         },
         error: (err) => console.error('Error deleting set', err)
       });
     }
+  }
+
+  private refreshSessionSets(): void {
+    const id = this.sessionId();
+    if (!id) return;
+    this.workoutService.getSets(id).subscribe({
+      next: (sets) => this.loggedSets.set(sets),
+      error: (err) => console.error('Failed to refresh session sets', err)
+    });
   }
 
   uncompleteWorkout() {
@@ -2164,17 +2294,32 @@ export class ActiveWorkoutComponent implements OnInit, OnDestroy {
     const id = this.sessionId();
     if (!id) return;
 
-    if (confirm('Are you sure you are done? This will finalize the workout and update analytics.')) {
-      this.isCompleting.set(true);
-      // Ensure notes are saved before completing if changed
-      this.saveNotes();
+    const suspiciousSets = this.loggedSets().filter(s => s.performanceStatus === 'SUSPICIOUS');
+    let confirmMessage = 'Are you sure you are done? This will finalize the workout and update analytics.';
+    if (suspiciousSets.length > 0) {
+      const exerciseNames = [...new Set(
+        suspiciousSets.map(s => this.exercises().find(e => e.id === s.sessionExerciseId)?.exerciseName || 'Exercise')
+      )].join(', ');
+      confirmMessage = `Warning: ${suspiciousSets.length} set(s) have unusual values (Check Input) in: ${exerciseNames}.\n\nAre you sure you want to finish the workout without editing them?`;
+    }
 
-      this.workoutService.completeSession(id).subscribe({
+    if (confirm(confirmMessage)) {
+      this.isCompleting.set(true);
+      const currentNotes = this.notesControl.value || '';
+      const savedNotes = this.session()?.notes || '';
+      const saveNotes$ = currentNotes !== savedNotes
+        ? this.workoutService.updateSessionNotes(id, currentNotes).pipe(catchError(() => of(null)))
+        : of(null);
+
+      saveNotes$.pipe(
+        switchMap(() => this.workoutService.completeSession(id))
+      ).subscribe({
         next: () => {
+          this.dashboardService.invalidateCache();
           this.isCompleting.set(false);
           this.router.navigate(['/workout', id, 'summary']);
         },
-        error: (err) => {
+        error: (err: unknown) => {
           console.error('Error completing session', err);
           this.isCompleting.set(false);
           alert('Failed to complete session.');
@@ -2190,6 +2335,7 @@ export class ActiveWorkoutComponent implements OnInit, OnDestroy {
     if (confirm('Are you sure you want to cancel and delete this workout session?')) {
       this.workoutService.deleteSession(id).subscribe({
         next: () => {
+          this.dashboardService.invalidateCache();
           this.router.navigate(['/workout']);
         },
         error: (err) => {

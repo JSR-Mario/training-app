@@ -2,6 +2,7 @@ import { Component, OnInit, signal, computed, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
+import { forkJoin, Observable, of } from 'rxjs';
 
 import { ExerciseService } from '../../services/exercise.service';
 import { AuthService } from '../../../../core/auth/auth.service';
@@ -115,7 +116,7 @@ export type ViewMode = 'LIST' | 'GRID';
                 (ngModelChange)="sortBy.set($event)"
                 class="px-4 py-3 bg-white dark:bg-gray-900 border border-gray-300 dark:border-gray-700 rounded-xl text-sm font-semibold text-gray-700 dark:text-gray-300 focus:ring-2 focus:ring-accent-pos outline-none cursor-pointer transition-all pr-8 appearance-none"
               >
-                <option value="RATING_DESC">⭐ Top Rated Stars</option>
+                <option value="RATING_DESC">Top Rated</option>
                 <option value="NAME_ASC">Name (A-Z)</option>
                 <option value="NAME_DESC">Name (Z-A)</option>
                 <option value="TARGETS_DESC">Most Muscle Targets</option>
@@ -907,19 +908,37 @@ export class ExerciseListComponent implements OnInit {
   }
 
   private syncTargets(exerciseId: string, oldTargets: { id?: string; bodyPart: string; targetValue: number }[], newTargets: { id?: string; bodyPart: string; targetValue: number }[]) {
-    const targetsToDelete = oldTargets.filter(ot => !newTargets.find(nt => nt.id === ot.id));
+    const ops: Observable<unknown>[] = [];
+
+    const targetsToDelete = oldTargets.filter(ot => ot.id && !newTargets.some(nt => nt.id === ot.id));
+    const targetsToUpdate = newTargets.filter(nt => {
+      if (!nt.id) return false;
+      const old = oldTargets.find(ot => ot.id === nt.id);
+      return !!old && (old.bodyPart !== nt.bodyPart || Number(old.targetValue) !== Number(nt.targetValue));
+    });
     const targetsToAdd = newTargets.filter(nt => !nt.id);
-    
-    targetsToDelete.forEach(t => {
-      if (t.id) {
-        this.exerciseService.deleteTarget(exerciseId, t.id).subscribe();
+
+    for (const t of targetsToDelete) {
+      ops.push(this.exerciseService.deleteTarget(exerciseId, t.id!));
+    }
+    for (const t of targetsToUpdate) {
+      ops.push(this.exerciseService.updateTarget(t.id!, { bodyPart: t.bodyPart, targetValue: t.targetValue }));
+    }
+    for (const t of targetsToAdd) {
+      ops.push(this.exerciseService.addTarget(exerciseId, { bodyPart: t.bodyPart, targetValue: t.targetValue }));
+    }
+
+    const request$ = ops.length > 0 ? forkJoin(ops) : of([]);
+    request$.subscribe({
+      next: () => {
+        this.loadExercises();
+        this.closeForm();
+      },
+      error: (err) => {
+        console.error('Error syncing exercise targets', err);
+        alert(err.error?.detail || err.error?.message || 'Failed to save muscle targets.');
+        this.isLoading.set(false);
       }
     });
-    targetsToAdd.forEach(t => this.exerciseService.addTarget(exerciseId, { bodyPart: t.bodyPart, targetValue: t.targetValue }).subscribe());
-
-    setTimeout(() => {
-      this.loadExercises();
-      this.closeForm();
-    }, 500);
   }
 }

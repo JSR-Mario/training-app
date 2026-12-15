@@ -60,6 +60,15 @@ public class WorkoutSessionService {
     private final SessionExerciseRepository sessionExerciseRepository;
     private final ExerciseRepository exerciseRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private DashboardCacheEvictor dashboardCacheEvictor;
+
+    private void evictDashboardCache(UUID userId) {
+        if (dashboardCacheEvictor != null) {
+            dashboardCacheEvictor.evictForUser(userId);
+        }
+    }
+
     public WorkoutSessionService(WorkoutSessionRepository sessionRepository,
                                  DayTemplateRepository dayTemplateRepository,
                                  WorkoutSetRepository setRepository,
@@ -144,41 +153,65 @@ public class WorkoutSessionService {
     }
 
     @Transactional
+    @org.springframework.cache.annotation.CacheEvict(value = "userExerciseProjections:v1", key = "#userId")
     public void deleteSession(UUID id, UUID userId) {
         WorkoutSession session = getSessionEntity(id, userId);
-        
-        // If the session was completed, we must notify analytics to revert its data
+
+        // If the session was completed, revert analytics data, XP, and caches
         if (session.getCompletedAt() != null) {
             List<WorkoutSet> sets = setRepository.findBySessionIdOrderByLoggedAtAsc(session.getId());
-            List<com.trainingapp.training.dto.SessionUncompletedEvent.SetData> setDatas = sets.stream()
-                .map(s -> {
-                    UUID exId = s.getSessionExercise().getExercise().getId();
-                    return new com.trainingapp.training.dto.SessionUncompletedEvent.SetData(
-                        exId, 
-                        s.getRepsCompleted() != null ? s.getRepsCompleted() : 0,
-                        s.getRepsCompletedRight(),
-                        s.getWeightKg() != null ? s.getWeightKg() : java.math.BigDecimal.ZERO,
-                        targetRepository.findByExerciseId(exId).stream()
-                            .collect(Collectors.toMap(
-                                t -> t.getBodyPart().name(),
-                                t -> t.getTargetValue()
-                            ))
-                    );
-                })
-                .collect(Collectors.toList());
+            if (!sets.isEmpty()) {
+                Set<UUID> exerciseIds = sets.stream()
+                    .map(s -> s.getSessionExercise().getExercise().getId())
+                    .collect(Collectors.toSet());
 
-            analyticsClient.notifySessionUncompleted(new com.trainingapp.training.dto.SessionUncompletedEvent(
-                session.getId(),
-                session.getUserId(),
-                session.getDayTemplate().getWeekTemplate().getProgram().getId(),
-                session.getWeekNumber(),
-                session.getDayTemplate().getId(),
-                session.getPerformedOn(),
-                setDatas
-            ));
+                Map<UUID, Map<String, java.math.BigDecimal>> targetsByExerciseId = targetRepository.findByExerciseIdIn(exerciseIds).stream()
+                    .collect(Collectors.groupingBy(
+                        t -> t.getExercise().getId(),
+                        Collectors.toMap(
+                            t -> t.getBodyPart().name(),
+                            t -> t.getTargetValue()
+                        )
+                    ));
+
+                List<com.trainingapp.training.dto.SessionUncompletedEvent.SetData> setDatas = sets.stream()
+                    .map(s -> {
+                        UUID exId = s.getSessionExercise().getExercise().getId();
+                        return new com.trainingapp.training.dto.SessionUncompletedEvent.SetData(
+                            exId,
+                            s.getRepsCompleted() != null ? s.getRepsCompleted() : 0,
+                            s.getRepsCompletedRight(),
+                            s.getWeightKg() != null ? s.getWeightKg() : java.math.BigDecimal.ZERO,
+                            targetsByExerciseId.getOrDefault(exId, Map.of())
+                        );
+                    })
+                    .collect(Collectors.toList());
+
+                analyticsClient.notifySessionUncompleted(new com.trainingapp.training.dto.SessionUncompletedEvent(
+                    session.getId(),
+                    session.getUserId(),
+                    session.getDayTemplate().getWeekTemplate().getProgram().getId(),
+                    session.getWeekNumber(),
+                    session.getDayTemplate().getId(),
+                    session.getPerformedOn(),
+                    setDatas
+                ));
+            }
+
+            double sessionVolume = sets.stream()
+                .filter(s -> s.getWeightKg() != null && s.getRepsCompleted() != null)
+                .mapToDouble(s -> {
+                    int reps = s.getRepsCompleted() + (s.getRepsCompletedRight() != null ? s.getRepsCompletedRight() : 0);
+                    return s.getWeightKg().doubleValue() * reps;
+                })
+                .sum();
+            if (sessionVolume > 0) {
+                experienceService.subtractVolume(userId, sessionVolume);
+            }
         }
-        
+
         sessionRepository.delete(session);
+        evictDashboardCache(userId);
     }
 
     @Transactional
@@ -262,10 +295,7 @@ public class WorkoutSessionService {
     }
 
     @Transactional
-    @org.springframework.cache.annotation.Caching(evict = {
-        @org.springframework.cache.annotation.CacheEvict(value = "userExerciseProjections:v1", key = "#userId"),
-        @org.springframework.cache.annotation.CacheEvict(value = "dashboardSummary:v1", allEntries = true)
-    })
+    @org.springframework.cache.annotation.CacheEvict(value = "userExerciseProjections:v1", key = "#userId")
     public void completeSession(UUID id, UUID userId) {
         WorkoutSession session = getSessionEntity(id, userId);
         
@@ -314,19 +344,21 @@ public class WorkoutSessionService {
             })
             .collect(Collectors.toList());
 
-        SessionCompletedEvent event = new SessionCompletedEvent(
-            session.getId(),
-            session.getUserId(),
-            session.getDayTemplate().getWeekTemplate().getProgram().getId(),
-            session.getWeekNumber(),
-            session.getDayTemplate().getId(),
-            session.getPerformedOn(),
-            setDatas
-        );
+        if (!setDatas.isEmpty()) {
+            SessionCompletedEvent event = new SessionCompletedEvent(
+                session.getId(),
+                session.getUserId(),
+                session.getDayTemplate().getWeekTemplate().getProgram().getId(),
+                session.getWeekNumber(),
+                session.getDayTemplate().getId(),
+                session.getPerformedOn(),
+                setDatas
+            );
 
-        analyticsClient.notifySessionCompleted(event);
+            analyticsClient.notifySessionCompleted(event);
+        }
 
-        // Update persisted XP — compute volume from the sets already in memory
+        // Update persisted XP - compute volume from the sets already in memory
         double sessionVolume = sets.stream()
             .filter(s -> s.getWeightKg() != null && s.getRepsCompleted() != null)
             .mapToDouble(s -> {
@@ -335,13 +367,11 @@ public class WorkoutSessionService {
             })
             .sum();
         experienceService.addVolume(userId, sessionVolume);
+        evictDashboardCache(userId);
     }
 
     @Transactional
-    @org.springframework.cache.annotation.Caching(evict = {
-        @org.springframework.cache.annotation.CacheEvict(value = "userExerciseProjections:v1", key = "#userId"),
-        @org.springframework.cache.annotation.CacheEvict(value = "dashboardSummary:v1", allEntries = true)
-    })
+    @org.springframework.cache.annotation.CacheEvict(value = "userExerciseProjections:v1", key = "#userId")
     public void uncompleteSession(UUID id, UUID userId) {
         WorkoutSession session = getSessionEntity(id, userId);
         
@@ -383,17 +413,19 @@ public class WorkoutSessionService {
             })
             .collect(Collectors.toList());
 
-        com.trainingapp.training.dto.SessionUncompletedEvent event = new com.trainingapp.training.dto.SessionUncompletedEvent(
-            session.getId(),
-            session.getUserId(),
-            session.getDayTemplate().getWeekTemplate().getProgram().getId(),
-            session.getWeekNumber(),
-            session.getDayTemplate().getId(),
-            session.getPerformedOn(),
-            setDatas
-        );
+        if (!setDatas.isEmpty()) {
+            com.trainingapp.training.dto.SessionUncompletedEvent event = new com.trainingapp.training.dto.SessionUncompletedEvent(
+                session.getId(),
+                session.getUserId(),
+                session.getDayTemplate().getWeekTemplate().getProgram().getId(),
+                session.getWeekNumber(),
+                session.getDayTemplate().getId(),
+                session.getPerformedOn(),
+                setDatas
+            );
 
-        analyticsClient.notifySessionUncompleted(event);
+            analyticsClient.notifySessionUncompleted(event);
+        }
 
         // Reverse the XP that was added when this session was completed
         double sessionVolume = sets.stream()
@@ -404,6 +436,7 @@ public class WorkoutSessionService {
             })
             .sum();
         experienceService.subtractVolume(userId, sessionVolume);
+        evictDashboardCache(userId);
     }
 
     public List<ExerciseSuggestionResponse> getExerciseSuggestions(UUID id, UUID userId) {
@@ -675,10 +708,14 @@ public class WorkoutSessionService {
 
         String previousNotes = null;
         if (session.getDayTemplate() != null && session.getDayTemplate().getName() != null) {
-            List<WorkoutSession> previous = sessionRepository.findPreviousSessionsWithNotesByDayName(
-                    session.getUserId(), session.getId(), session.getDayTemplate().getName(), org.springframework.data.domain.PageRequest.of(0, 1));
+            List<WorkoutSession> previous = sessionRepository.findPreviousCompletedSessionsByDayName(
+                    session.getUserId(), session.getId(), session.getDayTemplate().getName(),
+                    session.getPerformedOn(), org.springframework.data.domain.PageRequest.of(0, 1));
             if (!previous.isEmpty()) {
-                previousNotes = previous.get(0).getNotes();
+                String notes = previous.get(0).getNotes();
+                if (notes != null && !notes.isBlank()) {
+                    previousNotes = notes;
+                }
             }
         }
 
@@ -728,7 +765,7 @@ public class WorkoutSessionService {
     @Transactional
     public SessionExerciseResponse addSessionExercise(UUID sessionId, UUID userId, SessionExerciseRequest request) {
         WorkoutSession session = getSessionEntity(sessionId, userId);
-        Exercise exercise = exerciseRepository.findById(request.exerciseId())
+        Exercise exercise = exerciseRepository.findByIdAndUserIdOrIsPublic(request.exerciseId(), userId)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Exercise not found"));
 
         int maxOrder = sessionExerciseRepository.findBySessionIdOrderBySortOrderAsc(session.getId())
@@ -751,6 +788,11 @@ public class WorkoutSessionService {
             if (dayTemplate.getWeekTemplate() != null &&
                 dayTemplate.getWeekTemplate().getProgram() != null &&
                 dayTemplate.getWeekTemplate().getProgram().getUserId().equals(userId)) {
+
+                if (Boolean.TRUE.equals(dayTemplate.getWeekTemplate().getProgram().getIsPublic()) &&
+                    !Boolean.TRUE.equals(exercise.getIsPublic())) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot add a private exercise to a public program template");
+                }
 
                 boolean alreadyInDay = dayExerciseRepository.findByDayTemplateIdOrderBySortOrderAsc(dayTemplate.getId())
                     .stream().anyMatch(de -> de.getExercise().getId().equals(exercise.getId()));
@@ -905,12 +947,26 @@ public class WorkoutSessionService {
 
     @Transactional
     public void removeSessionExercise(UUID sessionId, UUID userId, UUID sessionExerciseId) {
-        removeSessionExercise(sessionId, userId, sessionExerciseId, false);
+        removeSessionExercise(sessionId, userId, sessionExerciseId, false, false);
     }
 
     @Transactional
     public void removeSessionExercise(UUID sessionId, UUID userId, UUID sessionExerciseId, boolean saveToDayTemplate) {
+        removeSessionExercise(sessionId, userId, sessionExerciseId, saveToDayTemplate, false);
+    }
+
+    @Transactional
+    public void removeSessionExercise(
+            UUID sessionId,
+            UUID userId,
+            UUID sessionExerciseId,
+            boolean saveToDayTemplate,
+            boolean removeFromOtherDays) {
         WorkoutSession session = getSessionEntity(sessionId, userId);
+        if (session.getCompletedAt() != null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot modify a completed session");
+        }
+
         SessionExercise se = sessionExerciseRepository.findById(sessionExerciseId)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Session exercise not found"));
         
@@ -930,17 +986,28 @@ public class WorkoutSessionService {
         ratingRepository.deleteBySessionIdAndSessionExerciseId(session.getId(), se.getId());
         sessionExerciseRepository.delete(se);
 
-        if (saveToDayTemplate && session.getDayTemplate() != null) {
+        if ((saveToDayTemplate || removeFromOtherDays) && session.getDayTemplate() != null && exercise != null) {
             DayTemplate dayTemplate = session.getDayTemplate();
             if (dayTemplate.getWeekTemplate() != null &&
                 dayTemplate.getWeekTemplate().getProgram() != null &&
                 dayTemplate.getWeekTemplate().getProgram().getUserId().equals(userId)) {
 
-                List<DayExercise> dayExercises = dayExerciseRepository.findByDayTemplateIdOrderBySortOrderAsc(dayTemplate.getId());
-                for (DayExercise de : dayExercises) {
-                    if (de.getExercise().getId().equals(exercise.getId())) {
-                        dayExerciseRepository.delete(de);
-                        break;
+                if (saveToDayTemplate) {
+                    List<DayExercise> dayExercises = dayExerciseRepository.findByDayTemplateIdOrderBySortOrderAsc(dayTemplate.getId());
+                    for (DayExercise de : dayExercises) {
+                        if (de.getExercise().getId().equals(exercise.getId())) {
+                            dayExerciseRepository.delete(de);
+                            break;
+                        }
+                    }
+                }
+
+                UUID programId = dayTemplate.getWeekTemplate().getProgram().getId();
+                if (removeFromOtherDays && programId != null) {
+                    List<DayExercise> otherDayExercises = dayExerciseRepository
+                        .findByProgramIdAndDayTemplateIdNotAndExerciseId(programId, dayTemplate.getId(), exercise.getId());
+                    if (!otherDayExercises.isEmpty()) {
+                        dayExerciseRepository.deleteAll(otherDayExercises);
                     }
                 }
             }
@@ -962,7 +1029,7 @@ public class WorkoutSessionService {
         }
 
         Exercise oldExercise = se.getExercise();
-        Exercise newExercise = exerciseRepository.findById(request.newExerciseId())
+        Exercise newExercise = exerciseRepository.findByIdAndUserIdOrIsPublic(request.newExerciseId(), userId)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "New exercise not found"));
 
         se.setExercise(newExercise);
@@ -996,6 +1063,11 @@ public class WorkoutSessionService {
             if (dayTemplate.getWeekTemplate() != null &&
                 dayTemplate.getWeekTemplate().getProgram() != null &&
                 dayTemplate.getWeekTemplate().getProgram().getUserId().equals(userId)) {
+
+                if (Boolean.TRUE.equals(dayTemplate.getWeekTemplate().getProgram().getIsPublic()) &&
+                    !Boolean.TRUE.equals(newExercise.getIsPublic())) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot add a private exercise to a public program template");
+                }
 
                 List<DayExercise> dayExercises = dayExerciseRepository.findByDayTemplateIdOrderBySortOrderAsc(dayTemplate.getId());
                 for (DayExercise de : dayExercises) {

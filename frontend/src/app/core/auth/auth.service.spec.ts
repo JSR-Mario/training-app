@@ -83,4 +83,19 @@ describe('AuthService', () => {
     expect(service.isAuthenticated).toBeFalse();
     expect(service.accessToken).toBeNull();
   });
+
+  it('should return null without triggering logout when tryRestoreSession fails with 401', () => {
+    let result: unknown = 'unset';
+    service.tryRestoreSession().subscribe(res => {
+      result = res;
+    });
+
+    const req = httpMock.expectOne('/api/v1/auth/refresh');
+    expect(req.request.method).toBe('POST');
+    req.flush({}, { status: 401, statusText: 'Unauthorized' });
+
+    expect(result).toBeNull();
+    expect(service.isAuthenticated).toBeFalse();
+    httpMock.expectNone('/api/v1/auth/logout');
+  });
 });

@@ -7,14 +7,10 @@ import { apiUrlInterceptor } from './core/interceptors/api-url.interceptor';
 import { credentialsInterceptor } from './core/interceptors/credentials.interceptor';
 import { jwtInterceptor } from './core/interceptors/jwt.interceptor';
 import { authErrorInterceptor } from './core/interceptors/auth-error.interceptor';
-import { provideCharts, withDefaultRegisterables } from 'ng2-charts';
 import { AuthService } from './core/auth/auth.service';
-import { catchError, of } from 'rxjs';
 
 function initializeAuth(authService: AuthService) {
-  return () => authService.refreshToken().pipe(
-    catchError(() => of(null)) // Ignore errors on startup (e.g., no cookie)
-  );
+  return () => authService.tryRestoreSession();
 }
 
 export const appConfig: ApplicationConfig = {
@@ -27,13 +23,12 @@ export const appConfig: ApplicationConfig = {
       authErrorInterceptor
     ])),
     provideAppInitializer(() => {
-        const initializerFn = (initializeAuth)(inject(AuthService));
-        return initializerFn();
-      }),
+      const initializerFn = initializeAuth(inject(AuthService));
+      return initializerFn();
+    }),
     provideServiceWorker('ngsw-worker.js', {
       enabled: !isDevMode(),
       registrationStrategy: 'registerImmediately'
-    }),
-    provideCharts(withDefaultRegisterables())
+    })
   ]
 };

@@ -18,11 +18,14 @@ import java.util.UUID;
 @Repository
 public interface PasswordResetTokenRepository extends JpaRepository<PasswordResetToken, UUID> {
 
-    Optional<PasswordResetToken> findByTokenHash(String tokenHash);
+    @Query("SELECT t FROM PasswordResetToken t JOIN FETCH t.user WHERE t.tokenHash = :tokenHash")
+    Optional<PasswordResetToken> findByTokenHash(@Param("tokenHash") String tokenHash);
 
     Optional<PasswordResetToken> findTopByUserOrderByCreatedAtDesc(User user);
 
-    void deleteByUser(User user);
+    @Modifying
+    @Query("DELETE FROM PasswordResetToken t WHERE t.user = :user")
+    void deleteByUser(@Param("user") User user);
 
     /**
      * Atomically deletes a token by its hash and returns the number of affected rows.

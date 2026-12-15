@@ -17,7 +17,7 @@ public interface ExerciseRepository extends JpaRepository<Exercise, UUID> {
     List<Exercise> findByUserIdOrIsPublic(@Param("userId") UUID userId);
     
     @EntityGraph(attributePaths = "targets")
-    @Query("SELECT e FROM Exercise e WHERE e.id = :id AND (e.userId = :userId OR e.isPublic = true)")
+    @Query("SELECT e FROM Exercise e WHERE e.id = :id AND (e.userId = :userId OR e.isPublic = true) AND e.isDeleted = false")
     Optional<Exercise> findByIdAndUserIdOrIsPublic(@Param("id") UUID id, @Param("userId") UUID userId);
 
     /** Returns IDs of exercises matching the query (case-insensitive), paginated. */
@@ -38,7 +38,7 @@ public interface ExerciseRepository extends JpaRepository<Exercise, UUID> {
     List<Exercise> findByUserIdAndIsDeletedFalse(@Param("userId") UUID userId);
 
     /**
-     * Checks whether an exercise with the given name and brand already exists
+     * Checks whether an exercise with the given name, brand, and unilateral setting already exists
      * among the user's own exercises or public exercises that are not soft-deleted.
      * Optionally excludes a specific exercise ID (for updates).
      *
@@ -55,11 +55,13 @@ public interface ExerciseRepository extends JpaRepository<Exercise, UUID> {
             (:brand IS NULL AND e.equipmentBrand IS NULL)
             OR LOWER(TRIM(e.equipmentBrand)) = :brand
           )
+          AND e.unilateral = :unilateral
           AND (:excludeId IS NULL OR e.id <> :excludeId)
         """)
     boolean existsByNameInUserScope(
             @Param("userId") UUID userId,
             @Param("name") String name,
             @Param("brand") String brand,
+            @Param("unilateral") boolean unilateral,
             @Param("excludeId") UUID excludeId);
 }

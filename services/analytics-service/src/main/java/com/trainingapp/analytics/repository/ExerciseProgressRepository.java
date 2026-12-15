@@ -2,6 +2,7 @@ package com.trainingapp.analytics.repository;
 
 import com.trainingapp.analytics.domain.ExerciseProgressEntry;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -32,7 +33,9 @@ public interface ExerciseProgressRepository extends JpaRepository<ExerciseProgre
      * Deletes all progress entries associated with a given workout session.
      * Used when a session is uncompleted or deleted.
      */
-    void deleteByUserIdAndSessionId(UUID userId, UUID sessionId);
+    @Modifying
+    @Query("DELETE FROM ExerciseProgressEntry e WHERE e.userId = :userId AND e.sessionId = :sessionId")
+    void deleteByUserIdAndSessionId(@Param("userId") UUID userId, @Param("sessionId") UUID sessionId);
 
     /**
      * Returns all progress entries for a given exercise, ordered chronologically.
@@ -40,6 +43,12 @@ public interface ExerciseProgressRepository extends JpaRepository<ExerciseProgre
      */
     List<ExerciseProgressEntry> findByUserIdAndExerciseIdOrderBySessionDateAsc(
             UUID userId, UUID exerciseId);
+
+    /**
+     * Batch-loads progress entries for multiple exercises in a single query.
+     */
+    List<ExerciseProgressEntry> findByUserIdAndExerciseIdInOrderBySessionDateAsc(
+            UUID userId, List<UUID> exerciseIds);
 
     /**
      * Aggregates total volume per session for a given day template.

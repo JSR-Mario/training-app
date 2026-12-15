@@ -18,6 +18,9 @@ public class BodyWeightService {
 
     private final BodyWeightRepository repository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private DashboardCacheEvictor dashboardCacheEvictor;
+
     public BodyWeightService(BodyWeightRepository repository) {
         this.repository = repository;
     }
@@ -46,12 +49,20 @@ public class BodyWeightService {
         }
 
         BodyWeightEntry saved = repository.save(entry);
+        if (dashboardCacheEvictor != null) {
+            dashboardCacheEvictor.evictForUser(userId);
+        }
         return new BodyWeightResponse(saved.getId(), saved.getDate(), saved.getWeightKg());
     }
 
     @Transactional
     public void deleteWeightEntry(UUID userId, LocalDate date) {
         repository.findByUserIdAndDate(userId, date)
-                .ifPresent(repository::delete);
+                .ifPresent(entry -> {
+                    repository.delete(entry);
+                    if (dashboardCacheEvictor != null) {
+                        dashboardCacheEvictor.evictForUser(userId);
+                    }
+                });
     }
 }

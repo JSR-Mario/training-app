@@ -6,6 +6,8 @@ import com.trainingapp.training.domain.HabitFrequency;
 import com.trainingapp.training.domain.HabitLog;
 import com.trainingapp.training.dto.HabitRequest;
 import com.trainingapp.training.dto.HabitResponse;
+import com.trainingapp.training.exception.AccessDeniedException;
+import com.trainingapp.training.exception.ResourceNotFoundException;
 import com.trainingapp.training.repository.HabitLogRepository;
 import com.trainingapp.training.repository.HabitRepository;
 import org.springframework.stereotype.Service;
@@ -86,9 +88,9 @@ public class HabitService {
 
     private Habit getHabitByIdAndUser(UUID id) {
         Habit habit = habitRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Habit not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Habit not found."));
         if (!habit.getUserId().equals(UserContext.getCurrentUserId())) {
-            throw new RuntimeException("Not authorized");
+            throw new AccessDeniedException("Not authorized.");
         }
         return habit;
     }
