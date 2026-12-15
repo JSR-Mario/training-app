@@ -675,10 +675,14 @@ public class WorkoutSessionService {
 
         String previousNotes = null;
         if (session.getDayTemplate() != null && session.getDayTemplate().getName() != null) {
-            List<WorkoutSession> previous = sessionRepository.findPreviousSessionsWithNotesByDayName(
-                    session.getUserId(), session.getId(), session.getDayTemplate().getName(), org.springframework.data.domain.PageRequest.of(0, 1));
+            List<WorkoutSession> previous = sessionRepository.findPreviousCompletedSessionsByDayName(
+                    session.getUserId(), session.getId(), session.getDayTemplate().getName(),
+                    session.getPerformedOn(), org.springframework.data.domain.PageRequest.of(0, 1));
             if (!previous.isEmpty()) {
-                previousNotes = previous.get(0).getNotes();
+                String notes = previous.get(0).getNotes();
+                if (notes != null && !notes.isBlank()) {
+                    previousNotes = notes;
+                }
             }
         }
 
