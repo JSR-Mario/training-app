@@ -6,6 +6,13 @@ on:
       - main
   workflow_dispatch:
 
+concurrency:
+  group: cd-prod
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
@@ -81,7 +88,7 @@ jobs:
             SERVICES+=('{"name":"analytics-service","context":".","dockerfile":"services/analytics-service/Dockerfile"}')
           fi
 
-          if [ "$MANUAL" = "true" ] || [ "$COMMON" = "true" ] || [ "${{ steps.filter.outputs.frontend }}" = "true" ]; then
+          if [ "$MANUAL" = "true" ] || [ "${{ steps.filter.outputs.frontend }}" = "true" ]; then
             SERVICES+=('{"name":"frontend","context":"frontend","dockerfile":"frontend/Dockerfile"}')
           fi
 
