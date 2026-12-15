@@ -1,10 +1,10 @@
-import { Component, OnInit, signal, inject, computed } from '@angular/core';
+import { Component, OnInit, signal, inject, computed, HostListener } from '@angular/core';
 import { DragDropModule, CdkDragDrop, moveItemInArray } from '@angular/cdk/drag-drop';
 import { CommonModule } from '@angular/common';
 import { RouterModule, Router, ActivatedRoute } from '@angular/router';
 import { WorkoutService } from '../../services/workout.service';
 import { ProgramService } from '../../../programs/services/program.service';
-import { TrainingProgram, WorkoutSessionResponse, DayTemplate } from '../../../../core/types/training.types';
+import { TrainingProgram, WorkoutSessionResponse, DayTemplate, DayExercise } from '../../../../core/types/training.types';
 import { switchMap, of } from 'rxjs';
 import { TutorialService } from '../../../../core/services/tutorial.service';
 
@@ -152,7 +152,20 @@ import { TutorialService } from '../../../../core/services/tutorial.service';
                 }
               </div>
               
-              <div class="flex gap-3 w-full sm:w-auto">
+              <div class="flex items-center gap-3 w-full sm:w-auto">
+                <button
+                  type="button"
+                  (click)="openPreview(day.template)"
+                  class="px-3 py-2 border border-gray-300 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-700 dark:text-gray-300 rounded-xl transition-colors shrink-0 flex items-center justify-center solid-btn"
+                  title="Preview day"
+                  aria-label="Preview day"
+                  [attr.data-testid]="'preview-day-' + day.template.id"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                  </svg>
+                </button>
                 @if (day.session) {
                   <button
                     (click)="deleteSession(day.session.id)"
@@ -181,6 +194,129 @@ import { TutorialService } from '../../../../core/services/tutorial.service';
       }
     }
   
+    <!-- Day Preview Modal -->
+    @if (previewDay(); as pDay) {
+      <div class="fixed inset-0 z-50 flex items-center justify-center p-4 animate-in fade-in duration-200">
+        <button
+          type="button"
+          class="fixed inset-0 bg-black/60 backdrop-blur-sm cursor-default"
+          aria-label="Close preview"
+          data-testid="preview-backdrop"
+          (click)="closePreview()"
+        ></button>
+        <div
+          class="relative z-10 solid-card rounded-2xl w-full max-w-lg max-h-[85vh] flex flex-col shadow-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="day-preview-title"
+          data-testid="day-preview-modal"
+        >
+          <!-- Modal Header -->
+          <div class="p-5 border-b border-gray-200 dark:border-gray-800 flex items-start justify-between gap-4">
+            <div>
+              <h2 id="day-preview-title" class="text-xl font-bold text-black dark:text-white">{{ pDay.name }}</h2>
+              <p class="text-xs sm:text-sm text-gray-500 dark:text-gray-400 mt-1">
+                Week {{ displayedWeek() }}
+                @if (!previewLoading() && !previewError()) {
+                  <span> &bull; {{ previewExercises().length }} exercises &bull; {{ previewTotalSets() }} total sets</span>
+                }
+              </p>
+            </div>
+            <button
+              type="button"
+              (click)="closePreview()"
+              class="p-1.5 rounded-lg text-gray-400 hover:text-black dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+              title="Close preview"
+              aria-label="Close preview"
+              data-testid="close-preview-btn"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
+
+          <!-- Modal Body -->
+          <div class="p-5 overflow-y-auto flex-1 space-y-3">
+            @if (previewLoading()) {
+              <div class="py-10 text-center text-gray-500 dark:text-gray-400 text-sm">
+                Loading exercises...
+              </div>
+            } @else if (previewError()) {
+              <div class="py-10 text-center text-accent-neg text-sm">
+                Could not load exercises for this day.
+              </div>
+            } @else if (previewExercises().length === 0) {
+              <div class="py-10 text-center text-gray-500 dark:text-gray-400 text-sm">
+                This day has no exercises configured yet.
+              </div>
+            } @else {
+              @for (ex of previewExercises(); track ex.id; let i = $index) {
+                <div class="p-3.5 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50/70 dark:bg-gray-800/40 flex items-start gap-3">
+                  <span class="w-6 h-6 rounded-full bg-accent-pos/15 text-accent-pos text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
+                    {{ i + 1 }}
+                  </span>
+                  <div class="min-w-0 flex-1">
+                    <div class="font-semibold text-sm sm:text-base text-black dark:text-white flex items-center flex-wrap gap-2">
+                      <span>{{ ex.exerciseName }}</span>
+                      @if (ex.equipmentBrand) {
+                        <span class="text-xs font-normal px-2 py-0.5 rounded-md bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 border border-gray-300 dark:border-gray-700">
+                          {{ ex.equipmentBrand }}
+                        </span>
+                      }
+                      @if (ex.unilateral) {
+                        <span class="px-1.5 py-0.5 text-[9px] font-bold bg-amber-500/20 text-amber-500 dark:text-amber-400 rounded-md border border-amber-500/30 shrink-0">
+                          UNI
+                        </span>
+                      }
+                    </div>
+                    <p class="text-gray-500 dark:text-gray-400 text-xs sm:text-sm mt-0.5">
+                      {{ ex.sets || 0 }} sets &times;
+                      @if (ex.isAmrap) {
+                        AMRAP
+                      } @else {
+                        {{ ex.reps }}{{ ex.repsMax ? '-' + ex.repsMax : '' }} reps
+                      }
+                    </p>
+                  </div>
+                </div>
+              }
+            }
+          </div>
+
+          <!-- Modal Footer -->
+          <div class="p-4 border-t border-gray-200 dark:border-gray-800 flex justify-end items-center gap-3">
+            <button
+              type="button"
+              (click)="closePreview()"
+              class="px-4 py-2 text-gray-500 dark:text-gray-400 hover:text-black dark:hover:text-white transition-colors text-sm font-medium"
+            >
+              Close
+            </button>
+            @if (previewSession(); as pSession) {
+              <button
+                type="button"
+                (click)="openSessionFromPreview(pSession.id)"
+                class="px-5 py-2.5 bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 text-black dark:text-white font-semibold rounded-xl text-sm transition-colors solid-btn"
+                data-testid="preview-open-session-btn"
+              >
+                {{ pSession.completedAt ? 'View Summary' : 'Resume Workout' }}
+              </button>
+            } @else {
+              <button
+                type="button"
+                (click)="startFromPreview()"
+                class="px-6 py-2.5 bg-accent-pos hover:opacity-80 text-white font-semibold rounded-xl text-sm transition-all solid-btn"
+                data-testid="preview-start-session-btn"
+              >
+                Start Session
+              </button>
+            }
+          </div>
+        </div>
+      </div>
+    }
+
     <!-- Program Completed Rating Celebration Modal -->
     @if (finishedProgramForRating(); as finishedProg) {
       <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
@@ -268,6 +404,20 @@ export class WorkoutDashboardComponent implements OnInit {
   finishedProgramForRating = signal<TrainingProgram | null>(null);
   selectedProgramRating = signal<number>(10);
   isSubmittingProgramRating = signal<boolean>(false);
+  previewDay = signal<DayTemplate | null>(null);
+  previewExercises = signal<DayExercise[]>([]);
+  previewLoading = signal<boolean>(false);
+  previewError = signal<boolean>(false);
+
+  previewTotalSets = computed(() =>
+    this.previewExercises().reduce((total, ex) => total + (ex.sets || 0), 0)
+  );
+
+  previewSession = computed(() => {
+    const day = this.previewDay();
+    if (!day) return undefined;
+    return this.sessions().find(s => s.dayTemplateId === day.id);
+  });
 
   toggleReorderMode() {
     this.reorderModeActive.update(v => !v);
@@ -363,7 +513,7 @@ export class WorkoutDashboardComponent implements OnInit {
           title: 'Weekly Schedule',
           description:
             'These are the training days for your active program. ' +
-            'Click "Start Session" on any day to begin logging your sets.',
+            'Click the eye icon to preview exercises, or "Start Session" to begin logging your sets.',
           section: 'workout',
           position: 'bottom'
         });
@@ -444,6 +594,52 @@ export class WorkoutDashboardComponent implements OnInit {
 
   skipRating() {
     this.finishedProgramForRating.set(null);
+  }
+
+  openPreview(day: DayTemplate) {
+    this.previewDay.set(day);
+    this.previewExercises.set([]);
+    this.previewError.set(false);
+    this.previewLoading.set(true);
+
+    this.programService.getDayExercises(day.id).subscribe({
+      next: (exercises) => {
+        if (this.previewDay()?.id !== day.id) return;
+        this.previewExercises.set([...exercises].sort((a, b) => a.sortOrder - b.sortOrder));
+        this.previewLoading.set(false);
+      },
+      error: (err) => {
+        console.error('Failed to load day exercises', err);
+        if (this.previewDay()?.id !== day.id) return;
+        this.previewError.set(true);
+        this.previewLoading.set(false);
+      }
+    });
+  }
+
+  closePreview() {
+    this.previewDay.set(null);
+    this.previewLoading.set(false);
+    this.previewError.set(false);
+  }
+
+  startFromPreview() {
+    const day = this.previewDay();
+    if (!day) return;
+    this.closePreview();
+    this.startDaySession(day.id);
+  }
+
+  openSessionFromPreview(sessionId: string) {
+    this.closePreview();
+    this.router.navigate(['/workout', sessionId]);
+  }
+
+  @HostListener('document:keydown.escape')
+  onEscapeKey() {
+    if (this.previewDay()) {
+      this.closePreview();
+    }
   }
 
   startDaySession(dayTemplateId: string) {
