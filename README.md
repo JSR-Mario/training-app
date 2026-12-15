@@ -289,3 +289,10 @@ The production environment runs on a self-hosted Debian 12 Linux server, secured
 
 - **Zero-Downtime Delivery:** Merges to `main` trigger `.github/workflows/cd.yml`, which detects modified services via `dorny/paths-filter`, builds and pushes only affected multi-stage Docker images to GHCR, and deploys locally on a self-hosted GitHub Actions runner using `docker compose up -d --wait` and Caddy upstream retry buffering.
 - **Automated Backups & Recovery:** Host-level cron jobs (`scripts/backup-s3.sh`) push daily compressed PostgreSQL snapshots to AWS S3, paired with `scripts/restore-from-s3.sh` for fast disaster recovery or server migration.
+
+### Dev Environment CD (`cd-dev.yml`)
+
+- **Triggers:** Runs automatically on pushes or merges to `develop`, and can be triggered manually on any branch via `workflow_dispatch` (`gh workflow run cd-dev.yml --ref <branch>`). Note that GitHub only enables `workflow_dispatch` once `cd-dev.yml` exists on the default branch (`main`).
+- **Image Build & Tags:** Builds all 5 application services (`api-gateway`, `auth-service`, `training-service`, `analytics-service`, `frontend`) on GitHub-hosted runners and pushes them to GHCR with the `:dev` and `:dev-<sha>` tags.
+- **Non-Destructive Dev Deploy:** The self-hosted runner deploys to `/home/jsr-mario/training-app-dev` (Compose project `training-app-dev`, served at `https://dev-app.jsr-mario.com`) without running any `git` commands in that working tree. It injects a temporary Compose override file outside the repository that swaps the `:local` image definitions for the GHCR `:dev` images, runs `pull`, and updates containers with `up -d --wait --no-build`.
+- **Coexistence with Local Builds:** Last deploy wins. Running a local `docker compose up -d --build <service>` afterwards switches that service back to its `:local` image until the next `CD Dev` run.

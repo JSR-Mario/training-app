@@ -1,0 +1,97 @@
+name: CD Dev
+
+on:
+  push:
+    branches:
+      - develop
+  workflow_dispatch:
+
+concurrency:
+  group: cd-dev
+  cancel-in-progress: true
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+  DEV_TAG: dev
+
+jobs:
+  build-and-push:
+    name: Build and Push Dev Images
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: true
+      matrix:
+        service:
+          - { name: api-gateway, context: ., dockerfile: services/api-gateway/Dockerfile }
+          - { name: auth-service, context: ., dockerfile: services/auth-service/Dockerfile }
+          - { name: training-service, context: ., dockerfile: services/training-service/Dockerfile }
+          - { name: analytics-service, context: ., dockerfile: services/analytics-service/Dockerfile }
+          - { name: frontend, context: frontend, dockerfile: frontend/Dockerfile }
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4.2.2
+      - name: Log in to the Container registry
+        uses: docker/login-action@v3.0.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Extract metadata for Docker
+        id: meta
+        uses: docker/metadata-action@v5.0.0
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/${{ matrix.service.name }}
+          tags: |
+            type=raw,value=${{ env.DEV_TAG }}
+            type=sha,prefix=dev-
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v5.0.0
+        with:
+          context: ${{ matrix.service.context }}
+          file: ${{ matrix.service.dockerfile }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+  deploy:
+    name: Deploy to Dev Environment
+    needs: build-and-push
+    runs-on: self-hosted
+    env:
+      HOME: /home/jsr-mario
+      DEV_DIR: /home/jsr-mario/training-app-dev
+    steps:
+      - name: Deploy dev containers
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$DEV_DIR"
+          # Guards: this job must only ever touch the dev compose project
+          test -f .env || { echo ".env missing in $DEV_DIR"; exit 1; }
+          test -f docker-compose.override.yml || { echo "docker-compose.override.yml missing in $DEV_DIR"; exit 1; }
+          PROJECT=$(docker compose config --format json | jq -r .name)
+          if [ "$PROJECT" != "training-app-dev" ]; then
+            echo "Refusing to deploy: compose project is '$PROJECT'"; exit 1
+          fi
+          # Extra override (outside the repo) that swaps local images for GHCR dev images
+          SERVICES=(api-gateway auth-service training-service analytics-service frontend)
+          REPO="${REGISTRY}/$(echo "$IMAGE_NAME" | tr '[:upper:]' '[:lower:]')"
+          CD_FILE="$RUNNER_TEMP/docker-compose.cd-dev.yml"
+          {
+            echo "services:"
+            for svc in "${SERVICES[@]}"; do
+              echo "  $svc:"
+              echo "    image: $REPO/$svc:$DEV_TAG"
+              echo "    pull_policy: missing"
+            done
+          } > "$CD_FILE"
+          COMPOSE=(docker compose -f docker-compose.yml -f docker-compose.override.yml -f "$CD_FILE")
+          "${COMPOSE[@]}" pull "${SERVICES[@]}"
+          "${COMPOSE[@]}" up -d --wait --no-build
+          "${COMPOSE[@]}" ps
+          curl -fsS -o /dev/null http://127.0.0.1:8088/
+          echo "Deployed ${GITHUB_REF_NAME}@${GITHUB_SHA:0:7} to dev-app.jsr-mario.com" >> "$GITHUB_STEP_SUMMARY"
