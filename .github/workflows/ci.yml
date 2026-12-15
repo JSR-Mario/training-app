@@ -1,6 +1,9 @@
 name: CI
 
 on:
+  push:
+    branches:
+      - develop
   pull_request:
     branches:
       - develop
@@ -28,6 +31,7 @@ jobs:
           java-version: '21'
           distribution: 'temurin'
           cache: 'maven'
+          overwrite-settings: false
 
       - name: Build and run tests
         run: mvn verify -B --no-transfer-progress
