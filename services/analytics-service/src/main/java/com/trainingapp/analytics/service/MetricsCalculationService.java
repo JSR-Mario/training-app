@@ -47,9 +47,18 @@ public class MetricsCalculationService {
     private void invalidateUserCaches(UUID userId) {
         try {
             String pattern = "analytics:cache:v1:*" + userId.toString() + "*";
-            java.util.Set<String> keys = redisTemplate.keys(pattern);
-            if (keys != null && !keys.isEmpty()) {
-                redisTemplate.delete(keys);
+            var options = org.springframework.data.redis.core.ScanOptions.scanOptions()
+                    .match(pattern)
+                    .count(100)
+                    .build();
+            java.util.List<String> keysToDelete = new java.util.ArrayList<>();
+            try (var cursor = redisTemplate.scan(options)) {
+                if (cursor != null) {
+                    cursor.forEachRemaining(keysToDelete::add);
+                }
+            }
+            if (!keysToDelete.isEmpty()) {
+                redisTemplate.delete(keysToDelete);
             }
         } catch (Exception e) {
             log.warn("Failed to invalidate caches for user {}, Redis might be unavailable. Continuing...", userId, e);

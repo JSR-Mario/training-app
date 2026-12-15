@@ -45,7 +45,13 @@ public class UserIdAuthenticationFilter extends OncePerRequestFilter {
 
         String userIdHeader = request.getHeader(USER_ID_HEADER);
         if (userIdHeader != null && !userIdHeader.isBlank()) {
-            UUID userId = UUID.fromString(userIdHeader);
+            final UUID userId;
+            try {
+                userId = UUID.fromString(userIdHeader);
+            } catch (IllegalArgumentException ex) {
+                response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "Invalid X-User-Id header");
+                return;
+            }
             UserIdAuthenticationToken authentication = new UserIdAuthenticationToken(userId);
             SecurityContextHolder.getContext().setAuthentication(authentication);
         }

@@ -8,12 +8,14 @@ import com.trainingapp.training.service.DayExerciseService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 import java.util.UUID;
 
 /** REST endpoints for exercises within a day template, including reordering. */
+@Validated
 @RestController
 @RequestMapping("/api/v1/training")
 public class DayExerciseController {
@@ -49,7 +51,7 @@ public class DayExerciseController {
 
     @PatchMapping("/days/{dayId}/exercises/reorder")
     public ResponseEntity<Void> reorder(@PathVariable UUID dayId,
-                                         @Valid @RequestBody List<ReorderItem> items) {
+                                         @RequestBody List<@Valid ReorderItem> items) {
         dayExerciseService.reorder(UserContext.getCurrentUserId(), dayId, items);
         return ResponseEntity.noContent().build();
     }

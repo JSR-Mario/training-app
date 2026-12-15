@@ -1,13 +1,18 @@
 package com.trainingapp.analytics.controller;
 
 import com.trainingapp.analytics.config.UserContext;
+import com.trainingapp.analytics.dto.BatchExerciseProgressRequest;
 import com.trainingapp.analytics.dto.DayVolumeResponse;
 import com.trainingapp.analytics.dto.ExerciseProgressResponse;
 import com.trainingapp.analytics.dto.WeeklyVolumeResponse;
 import com.trainingapp.analytics.repository.ExerciseProgressRepository;
 import com.trainingapp.analytics.repository.WeeklyVolumeRepository;
+import jakarta.validation.Valid;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -15,6 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -27,6 +33,7 @@ import java.util.stream.Collectors;
  */
 @RestController
 @RequestMapping("/api/v1/analytics")
+@Transactional(readOnly = true)
 public class AnalyticsController {
 
     private final WeeklyVolumeRepository volumeRepository;
@@ -86,6 +93,34 @@ public class AnalyticsController {
                         p.getTotalSets()
                 ))
                 .collect(Collectors.toList());
+    }
+
+    /**
+     * Batch-loads chronological progress entries for multiple exercises in a single query.
+     */
+    @PostMapping("/progress/batch")
+    public Map<UUID, List<ExerciseProgressResponse>> getBatchExerciseProgress(
+            @Valid @RequestBody BatchExerciseProgressRequest request) {
+        if (request.exerciseIds().isEmpty()) {
+            return Map.of();
+        }
+        UUID userId = UserContext.getCurrentUserId();
+        return progressRepository.findByUserIdAndExerciseIdInOrderBySessionDateAsc(userId, request.exerciseIds())
+                .stream()
+                .collect(Collectors.groupingBy(
+                        com.trainingapp.analytics.domain.ExerciseProgressEntry::getExerciseId,
+                        Collectors.mapping(p -> new ExerciseProgressResponse(
+                                p.getSessionDate(),
+                                p.getWeekNumber(),
+                                p.getDayTemplateId(),
+                                p.getMaxWeightKg(),
+                                p.getMaxWeightReps(),
+                                p.getTotalVolumeKg(),
+                                p.getBestSetVolumeWeightKg(),
+                                p.getBestSetVolumeReps(),
+                                p.getTotalSets()
+                        ), Collectors.toList())
+                ));
     }
 
     /**

@@ -4,6 +4,7 @@ import com.trainingapp.training.config.UserContext;
 import com.trainingapp.training.dto.ProgramRatingRequest;
 import com.trainingapp.training.dto.ProgramRequest;
 import com.trainingapp.training.dto.ProgramResponse;
+import com.trainingapp.training.dto.ProgramStructureResponse;
 import com.trainingapp.training.service.ProgramService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -37,6 +38,11 @@ public class ProgramController {
     @GetMapping("/{id}")
     public ProgramResponse findById(@PathVariable UUID id) {
         return programService.findById(UserContext.getCurrentUserId(), id);
+    }
+
+    @GetMapping("/{id}/structure")
+    public ProgramStructureResponse getStructure(@PathVariable UUID id) {
+        return programService.getStructure(UserContext.getCurrentUserId(), id);
     }
 
     @PostMapping

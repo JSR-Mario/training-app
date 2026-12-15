@@ -120,6 +120,38 @@ class WorkoutSessionServiceTest {
         session.setPerformedOn(LocalDate.now());
         session.setWeekNumber(1);
 
+        com.trainingapp.training.domain.Exercise ex = new com.trainingapp.training.domain.Exercise();
+        ReflectionTestUtils.setField(ex, "id", UUID.randomUUID());
+        com.trainingapp.training.domain.SessionExercise se = new com.trainingapp.training.domain.SessionExercise();
+        se.setExercise(ex);
+        WorkoutSet loggedSet = new WorkoutSet();
+        loggedSet.setSessionExercise(se);
+        loggedSet.setRepsCompleted(10);
+        loggedSet.setWeightKg(java.math.BigDecimal.valueOf(50));
+
+        when(sessionRepository.findByIdAndUserId(sessionId, userId)).thenReturn(Optional.of(session));
+        when(setRepository.findBySessionIdOrderByLoggedAtAsc(sessionId)).thenReturn(List.of(loggedSet));
+        when(targetRepository.findByExerciseIdIn(any())).thenReturn(List.of());
+        doNothing().when(experienceService).addVolume(any(), anyDouble());
+
+        sessionService.completeSession(sessionId, userId);
+
+        assertThat(session.getCompletedAt()).isNotNull();
+        verify(sessionRepository).save(session);
+        verify(analyticsClient).notifySessionCompleted(any());
+        verify(experienceService).addVolume(eq(userId), eq(500.0));
+    }
+
+    @Test
+    void completeSession_EmptySets_SkipsAnalyticsNotification() {
+        UUID sessionId = UUID.randomUUID();
+        WorkoutSession session = new WorkoutSession();
+        ReflectionTestUtils.setField(session, "id", sessionId);
+        session.setUserId(userId);
+        session.setDayTemplate(dayTemplate);
+        session.setPerformedOn(LocalDate.now());
+        session.setWeekNumber(1);
+
         when(sessionRepository.findByIdAndUserId(sessionId, userId)).thenReturn(Optional.of(session));
         when(setRepository.findBySessionIdOrderByLoggedAtAsc(sessionId)).thenReturn(Collections.emptyList());
         when(targetRepository.findByExerciseIdIn(any())).thenReturn(List.of());
@@ -129,8 +161,8 @@ class WorkoutSessionServiceTest {
 
         assertThat(session.getCompletedAt()).isNotNull();
         verify(sessionRepository).save(session);
-        verify(analyticsClient).notifySessionCompleted(any());
-        verify(experienceService).addVolume(eq(userId), anyDouble());
+        verify(analyticsClient, never()).notifySessionCompleted(any());
+        verify(experienceService).addVolume(eq(userId), eq(0.0));
     }
 
     @Test
@@ -602,7 +634,7 @@ class WorkoutSessionServiceTest {
 
         when(sessionRepository.findByIdAndUserId(sessionId, userId)).thenReturn(Optional.of(session));
         when(sessionExerciseRepository.findById(sessionExerciseId)).thenReturn(Optional.of(se));
-        when(exerciseRepository.findById(newExerciseId)).thenReturn(Optional.of(newEx));
+        when(exerciseRepository.findByIdAndUserIdOrIsPublic(newExerciseId, userId)).thenReturn(Optional.of(newEx));
         when(setRepository.findBySessionIdOrderByLoggedAtAsc(sessionId)).thenReturn(List.of());
         when(sessionExerciseRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
@@ -646,7 +678,7 @@ class WorkoutSessionServiceTest {
 
         when(sessionRepository.findByIdAndUserId(sessionId, userId)).thenReturn(Optional.of(session));
         when(sessionExerciseRepository.findById(sessionExerciseId)).thenReturn(Optional.of(se));
-        when(exerciseRepository.findById(newExerciseId)).thenReturn(Optional.of(newEx));
+        when(exerciseRepository.findByIdAndUserIdOrIsPublic(newExerciseId, userId)).thenReturn(Optional.of(newEx));
         when(setRepository.findBySessionIdOrderByLoggedAtAsc(sessionId)).thenReturn(List.of());
         when(sessionExerciseRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
@@ -677,7 +709,7 @@ class WorkoutSessionServiceTest {
         ex.setName("Overhead Press");
 
         when(sessionRepository.findByIdAndUserId(sessionId, userId)).thenReturn(Optional.of(session));
-        when(exerciseRepository.findById(exerciseId)).thenReturn(Optional.of(ex));
+        when(exerciseRepository.findByIdAndUserIdOrIsPublic(exerciseId, userId)).thenReturn(Optional.of(ex));
         when(sessionExerciseRepository.findBySessionIdOrderBySortOrderAsc(sessionId)).thenReturn(List.of());
         when(sessionExerciseRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(dayExerciseRepository.findByDayTemplateIdOrderBySortOrderAsc(dayTemplateId)).thenReturn(List.of());
@@ -735,7 +767,7 @@ class WorkoutSessionServiceTest {
 
         when(sessionRepository.findByIdAndUserId(sessionId, userId)).thenReturn(Optional.of(session));
         when(sessionExerciseRepository.findById(sessionExerciseId)).thenReturn(Optional.of(se));
-        when(exerciseRepository.findById(newExerciseId)).thenReturn(Optional.of(newEx));
+        when(exerciseRepository.findByIdAndUserIdOrIsPublic(newExerciseId, userId)).thenReturn(Optional.of(newEx));
         when(setRepository.findBySessionIdOrderByLoggedAtAsc(sessionId)).thenReturn(List.of());
         when(sessionExerciseRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(dayExerciseRepository.findByDayTemplateIdOrderBySortOrderAsc(dayTemplateId)).thenReturn(List.of(existingDe));
@@ -1742,5 +1774,28 @@ class WorkoutSessionServiceTest {
         verify(sessionExerciseRepository).delete(se);
         verify(dayExerciseRepository, never()).delete(any());
         verify(dayExerciseRepository, never()).deleteAll(any());
+    }
+
+    @Test
+    void addSessionExercise_OtherUsersPrivateExercise_ThrowsNotFound() {
+        UUID sessionId = UUID.randomUUID();
+        UUID otherUsersExerciseId = UUID.randomUUID();
+
+        WorkoutSession session = new WorkoutSession();
+        ReflectionTestUtils.setField(session, "id", sessionId);
+        session.setUserId(userId);
+        session.setDayTemplate(dayTemplate);
+
+        when(sessionRepository.findByIdAndUserId(sessionId, userId)).thenReturn(Optional.of(session));
+        when(exerciseRepository.findByIdAndUserIdOrIsPublic(otherUsersExerciseId, userId)).thenReturn(Optional.empty());
+
+        com.trainingapp.training.dto.SessionExerciseRequest req =
+            new com.trainingapp.training.dto.SessionExerciseRequest(otherUsersExerciseId, 3, 10, null, false, false);
+
+        assertThatThrownBy(() -> sessionService.addSessionExercise(sessionId, userId, req))
+            .isInstanceOf(ResponseStatusException.class)
+            .hasMessageContaining("404");
+
+        verify(sessionExerciseRepository, never()).save(any());
     }
 }

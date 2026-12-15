@@ -3,6 +3,7 @@ package com.trainingapp.analytics.dto;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.NotEmpty;
 
@@ -17,10 +18,10 @@ public record SessionCompletedEvent(
     @NotNull Integer weekNumber,
     @NotNull UUID dayTemplateId,
     @NotNull LocalDate performedOn,
-    @NotEmpty List<SetData> sets
+    @NotEmpty List<@Valid SetData> sets
 ) {
     public record SetData(
-        @com.fasterxml.jackson.annotation.JsonProperty("exerciseId") UUID exerciseId,
+        @NotNull @com.fasterxml.jackson.annotation.JsonProperty("exerciseId") UUID exerciseId,
         @com.fasterxml.jackson.annotation.JsonProperty("repsCompleted") int repsCompleted,
         @com.fasterxml.jackson.annotation.JsonProperty("repsCompletedRight") Integer repsCompletedRight,
         @com.fasterxml.jackson.annotation.JsonProperty("weightKg") java.math.BigDecimal weightKg,
