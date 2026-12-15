@@ -179,6 +179,9 @@ import { DayVolumeEntry } from '../../../../core/types/analytics.types';
                           @if (item.equipmentBrand) {
                             <span class="text-[10px] text-gray-500 dark:text-gray-400 font-normal shrink-0">({{ item.equipmentBrand }})</span>
                           }
+                          @if (item.unilateral) {
+                            <span class="px-1 py-0.5 text-[8px] font-bold bg-amber-500/20 text-amber-500 dark:text-amber-400 rounded border border-amber-500/30 shrink-0">UNI</span>
+                          }
                         </span>
                       </div>
                       <span class="text-[11px] font-mono shrink-0"
@@ -253,6 +256,9 @@ import { DayVolumeEntry } from '../../../../core/types/analytics.types';
                             <span class="inline-flex items-center text-xs font-semibold px-2 py-0.5 rounded-md bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 border border-gray-300 dark:border-gray-700 tracking-normal font-normal">
                               {{ ex.equipmentBrand }}
                             </span>
+                          }
+                          @if (ex.unilateral) {
+                            <span class="px-1.5 py-0.5 text-[9px] font-bold bg-amber-500/20 text-amber-500 dark:text-amber-400 rounded-md border border-amber-500/30 tracking-normal shrink-0">UNI</span>
                           }
                         </h2>
 
@@ -596,6 +602,9 @@ import { DayVolumeEntry } from '../../../../core/types/analytics.types';
                                   {{ selectedExercise()?.equipmentBrand }}
                                 </span>
                               }
+                              @if (selectedExercise()?.unilateral) {
+                                <span class="px-1.5 py-0.5 text-[9px] font-bold bg-amber-500/20 text-amber-500 dark:text-amber-400 rounded-md border border-amber-500/30 shrink-0">UNI</span>
+                              }
                             </div>
                             <div>
                               <label for="setsInput" class="block text-sm font-medium text-gray-600 dark:text-gray-300 mb-1">Sets</label>
@@ -746,6 +755,9 @@ import { DayVolumeEntry } from '../../../../core/types/analytics.types';
                   {{ ex.equipmentBrand }}
                 </span>
               }
+              @if (ex.unilateral) {
+                <span class="px-1.5 py-0.5 text-[9px] font-bold bg-amber-500/20 text-amber-500 dark:text-amber-400 rounded-md border border-amber-500/30 shrink-0">UNI</span>
+              }
               <span class="text-gray-500 dark:text-gray-400 font-normal">Options</span>
             </h3>
             <div class="space-y-4">
@@ -793,6 +805,9 @@ import { DayVolumeEntry } from '../../../../core/types/analytics.types';
                           <span>{{ item.exerciseName }}</span>
                           @if (item.equipmentBrand) {
                             <span class="text-[10px] text-gray-500 dark:text-gray-400 font-normal">({{ item.equipmentBrand }})</span>
+                          }
+                          @if (item.unilateral) {
+                            <span class="px-1 py-0.5 text-[8px] font-bold bg-amber-500/20 text-amber-500 dark:text-amber-400 rounded border border-amber-500/30 shrink-0">UNI</span>
                           }
                         </span>
                       </div>
@@ -856,6 +871,9 @@ import { DayVolumeEntry } from '../../../../core/types/analytics.types';
                     {{ ex.equipmentBrand }}
                   </span>
                 }
+                @if (ex.unilateral) {
+                  <span class="px-1.5 py-0.5 text-[9px] font-bold bg-amber-500/20 text-amber-500 dark:text-amber-400 rounded-md border border-amber-500/30 shrink-0">UNI</span>
+                }
               </h3>
               <div class="flex-1 overflow-y-auto min-h-0">
                 <app-exercise-search [excludeIds]="existingExerciseIds()" (exerciseSelected)="onReplaceExerciseSelected($event)"></app-exercise-search>
@@ -875,6 +893,9 @@ import { DayVolumeEntry } from '../../../../core/types/analytics.types';
                       @if (ex.equipmentBrand) {
                         <span class="text-xs text-gray-400 dark:text-gray-500 font-normal">({{ ex.equipmentBrand }})</span>
                       }
+                      @if (ex.unilateral) {
+                        <span class="px-1 py-0.5 text-[8px] font-bold bg-amber-500/20 text-amber-500 dark:text-amber-400 rounded border border-amber-500/30 shrink-0">UNI</span>
+                      }
                     </span>
                   </div>
                   <div class="flex items-center gap-2 text-accent-pos font-bold">
@@ -888,6 +909,9 @@ import { DayVolumeEntry } from '../../../../core/types/analytics.types';
                         <span class="inline-flex items-center text-xs font-semibold px-2 py-0.5 rounded-md bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 border border-gray-300 dark:border-gray-700 font-normal">
                           {{ replaceTargetExercise()?.equipmentBrand }}
                         </span>
+                      }
+                      @if (replaceTargetExercise()?.unilateral) {
+                        <span class="px-1.5 py-0.5 text-[9px] font-bold bg-amber-500/20 text-amber-500 dark:text-amber-400 rounded-md border border-amber-500/30 shrink-0">UNI</span>
                       }
                     </span>
                   </div>
