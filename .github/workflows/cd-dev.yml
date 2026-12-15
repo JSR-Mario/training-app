@@ -4,6 +4,13 @@ on:
   push:
     branches:
       - develop
+    paths:
+      - 'pom.xml'
+      - '.mvn/**'
+      - '.dockerignore'
+      - '.github/workflows/cd-dev.yml'
+      - 'services/**'
+      - 'frontend/**'
   workflow_dispatch:
 
 concurrency:
@@ -19,30 +26,106 @@ env:
   DEV_TAG: dev
 
 jobs:
+  detect-changes:
+    name: Detect Changed Services
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.set-matrix.outputs.matrix }}
+      has-services: ${{ steps.set-matrix.outputs.has-services }}
+    steps:
+      - name: Checkout repository
+        if: github.event_name != 'workflow_dispatch'
+        uses: actions/checkout@v4.2.2
+
+      - name: Filter changed paths
+        if: github.event_name != 'workflow_dispatch'
+        uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            workflow:
+              - '.dockerignore'
+              - '.github/workflows/cd-dev.yml'
+            common:
+              - 'pom.xml'
+              - '.mvn/**'
+            api-gateway:
+              - 'services/api-gateway/**'
+            auth-service:
+              - 'services/auth-service/**'
+            training-service:
+              - 'services/training-service/**'
+            analytics-service:
+              - 'services/analytics-service/**'
+            frontend:
+              - 'frontend/**'
+
+      - name: Build matrix
+        id: set-matrix
+        shell: bash
+        run: |
+          ALL="${{ github.event_name == 'workflow_dispatch' }}"
+          if [ "${{ steps.filter.outputs.workflow }}" = "true" ]; then
+            ALL="true"
+          fi
+          COMMON="${{ steps.filter.outputs.common }}"
+
+          SERVICES=()
+
+          if [ "$ALL" = "true" ] || [ "$COMMON" = "true" ] || [ "${{ steps.filter.outputs.api-gateway }}" = "true" ]; then
+            SERVICES+=('{"name":"api-gateway","context":".","dockerfile":"services/api-gateway/Dockerfile"}')
+          fi
+
+          if [ "$ALL" = "true" ] || [ "$COMMON" = "true" ] || [ "${{ steps.filter.outputs.auth-service }}" = "true" ]; then
+            SERVICES+=('{"name":"auth-service","context":".","dockerfile":"services/auth-service/Dockerfile"}')
+          fi
+
+          if [ "$ALL" = "true" ] || [ "$COMMON" = "true" ] || [ "${{ steps.filter.outputs.training-service }}" = "true" ]; then
+            SERVICES+=('{"name":"training-service","context":".","dockerfile":"services/training-service/Dockerfile"}')
+          fi
+
+          if [ "$ALL" = "true" ] || [ "$COMMON" = "true" ] || [ "${{ steps.filter.outputs.analytics-service }}" = "true" ]; then
+            SERVICES+=('{"name":"analytics-service","context":".","dockerfile":"services/analytics-service/Dockerfile"}')
+          fi
+
+          if [ "$ALL" = "true" ] || [ "${{ steps.filter.outputs.frontend }}" = "true" ]; then
+            SERVICES+=('{"name":"frontend","context":"frontend","dockerfile":"frontend/Dockerfile"}')
+          fi
+
+          if [ ${#SERVICES[@]} -gt 0 ]; then
+            JSON_ARRAY=$(IFS=,; echo "[${SERVICES[*]}]")
+            echo "matrix={\"service\":$JSON_ARRAY}" >> "$GITHUB_OUTPUT"
+            echo "has-services=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "matrix={\"service\":[]}" >> "$GITHUB_OUTPUT"
+            echo "has-services=false" >> "$GITHUB_OUTPUT"
+          fi
+
   build-and-push:
     name: Build and Push Dev Images
+    needs: detect-changes
+    if: needs.detect-changes.outputs.has-services == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
     strategy:
       fail-fast: true
-      matrix:
-        service:
-          - { name: api-gateway, context: ., dockerfile: services/api-gateway/Dockerfile }
-          - { name: auth-service, context: ., dockerfile: services/auth-service/Dockerfile }
-          - { name: training-service, context: ., dockerfile: services/training-service/Dockerfile }
-          - { name: analytics-service, context: ., dockerfile: services/analytics-service/Dockerfile }
-          - { name: frontend, context: frontend, dockerfile: frontend/Dockerfile }
+      matrix: ${{ fromJson(needs.detect-changes.outputs.matrix) }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4.2.2
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4.4.1
+
       - name: Log in to the Container registry
         uses: docker/login-action@v3.0.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Extract metadata for Docker
         id: meta
         uses: docker/metadata-action@v5.0.0
@@ -51,18 +134,22 @@ jobs:
           tags: |
             type=raw,value=${{ env.DEV_TAG }}
             type=sha,prefix=dev-
+
       - name: Build and push Docker image
-        uses: docker/build-push-action@v5.0.0
+        uses: docker/build-push-action@v7.4.0
         with:
           context: ${{ matrix.service.context }}
           file: ${{ matrix.service.dockerfile }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=dev-${{ matrix.service.name }}
+          cache-to: type=gha,mode=max,scope=dev-${{ matrix.service.name }}
 
   deploy:
     name: Deploy to Dev Environment
-    needs: build-and-push
+    needs: [detect-changes, build-and-push]
+    if: needs.detect-changes.outputs.has-services == 'true'
     runs-on: self-hosted
     env:
       HOME: /home/jsr-mario
