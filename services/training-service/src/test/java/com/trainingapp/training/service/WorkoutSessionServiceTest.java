@@ -539,13 +539,39 @@ class WorkoutSessionServiceTest {
 
         when(sessionRepository.save(any(WorkoutSession.class))).thenReturn(savedSession);
         when(ratingRepository.findBySessionId(any())).thenReturn(Collections.emptyList());
-        when(sessionRepository.findPreviousSessionsWithNotesByDayName(eq(userId), eq(currentSessionId), eq("Push Day"), any()))
+        when(sessionRepository.findPreviousCompletedSessionsByDayName(eq(userId), eq(currentSessionId), eq("Push Day"), any(), any()))
                 .thenReturn(List.of(previousSession));
 
         WorkoutSessionResponse response = sessionService.startSession(userId, request);
 
         assertThat(response).isNotNull();
         assertThat(response.previousNotes()).isEqualTo("Heavy bench press 100kg");
+    }
+
+    @Test
+    void startSession_PreviousSessionWithoutNotes_ReturnsNullPreviousNotes() {
+        WorkoutSessionRequest request = new WorkoutSessionRequest(dayTemplateId, LocalDate.now(), 1);
+        when(dayTemplateRepository.findById(dayTemplateId)).thenReturn(Optional.of(dayTemplate));
+
+        UUID currentSessionId = UUID.randomUUID();
+        WorkoutSession savedSession = new WorkoutSession();
+        ReflectionTestUtils.setField(savedSession, "id", currentSessionId);
+        savedSession.setDayTemplate(dayTemplate);
+        savedSession.setUserId(userId);
+
+        WorkoutSession previousSession = new WorkoutSession();
+        ReflectionTestUtils.setField(previousSession, "id", UUID.randomUUID());
+        previousSession.setNotes("   ");
+
+        when(sessionRepository.save(any(WorkoutSession.class))).thenReturn(savedSession);
+        when(ratingRepository.findBySessionId(any())).thenReturn(Collections.emptyList());
+        when(sessionRepository.findPreviousCompletedSessionsByDayName(eq(userId), eq(currentSessionId), eq("Push Day"), any(), any()))
+                .thenReturn(List.of(previousSession));
+
+        WorkoutSessionResponse response = sessionService.startSession(userId, request);
+
+        assertThat(response).isNotNull();
+        assertThat(response.previousNotes()).isNull();
     }
 
     @Test

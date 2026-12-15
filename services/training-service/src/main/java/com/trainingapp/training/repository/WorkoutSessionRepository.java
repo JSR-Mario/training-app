@@ -28,18 +28,19 @@ public interface WorkoutSessionRepository extends JpaRepository<WorkoutSession, 
     Optional<WorkoutSession> findFirstByUserIdAndDayTemplateIdAndNotesIsNotNullOrderByPerformedOnDesc(UUID userId, UUID dayTemplateId);
 
     @Query("""
-        SELECT ws FROM WorkoutSession ws 
-        WHERE ws.userId = :userId 
-          AND ws.id <> :sessionId 
-          AND LOWER(TRIM(ws.dayTemplate.name)) = LOWER(TRIM(:dayName)) 
-          AND ws.notes IS NOT NULL 
-          AND TRIM(ws.notes) <> '' 
-        ORDER BY ws.performedOn DESC, ws.startedAt DESC
+        SELECT ws FROM WorkoutSession ws
+        WHERE ws.userId = :userId
+          AND ws.id <> :sessionId
+          AND ws.completedAt IS NOT NULL
+          AND ws.performedOn <= :performedOn
+          AND LOWER(TRIM(ws.dayTemplate.name)) = LOWER(TRIM(:dayName))
+        ORDER BY ws.performedOn DESC, ws.completedAt DESC
     """)
-    List<WorkoutSession> findPreviousSessionsWithNotesByDayName(
+    List<WorkoutSession> findPreviousCompletedSessionsByDayName(
         @Param("userId") UUID userId,
         @Param("sessionId") UUID sessionId,
         @Param("dayName") String dayName,
+        @Param("performedOn") java.time.LocalDate performedOn,
         Pageable pageable
     );
 }
