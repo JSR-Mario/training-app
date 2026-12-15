@@ -5,8 +5,6 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import reactor.core.publisher.Mono;
 
-import java.util.Objects;
-
 /**
  * Configuration class for the API Gateway.
  */
@@ -32,15 +30,23 @@ public class GatewayConfig {
     public KeyResolver ipKeyResolver() {
         return exchange -> {
             String ip = exchange.getRequest().getHeaders().getFirst("CF-Connecting-IP");
-            if (ip == null || ip.isEmpty()) {
+            if (ip == null || ip.isBlank()) {
                 ip = exchange.getRequest().getHeaders().getFirst("X-Forwarded-For");
             }
-            if (ip == null || ip.isEmpty()) {
-                ip = Objects.requireNonNull(exchange.getRequest().getRemoteAddress())
-                        .getAddress().getHostAddress();
+            if (ip == null || ip.isBlank()) {
+                var remoteAddr = exchange.getRequest().getRemoteAddress();
+                ip = (remoteAddr != null && remoteAddr.getAddress() != null)
+                        ? remoteAddr.getAddress().getHostAddress()
+                        : "unknown";
             } else {
                 // X-Forwarded-For may be comma-separated; the first entry is the original client
                 ip = ip.split(",")[0].trim();
+                if (ip.isBlank()) {
+                    var remoteAddr = exchange.getRequest().getRemoteAddress();
+                    ip = (remoteAddr != null && remoteAddr.getAddress() != null)
+                            ? remoteAddr.getAddress().getHostAddress()
+                            : "unknown";
+                }
             }
             return Mono.just(ip);
         };

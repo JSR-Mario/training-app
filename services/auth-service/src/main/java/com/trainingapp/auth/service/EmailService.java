@@ -9,6 +9,7 @@ import org.springframework.core.env.Environment;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
+import org.springframework.web.util.HtmlUtils;
 
 import java.util.Arrays;
 import java.util.Optional;
@@ -111,7 +112,7 @@ public class EmailService {
                     </div>
                     <p style="font-size: 13px; color: #666;">This link will expire in 1 hour. If you did not create an account, please ignore this email.</p>
                 </div>
-                """.formatted(username, verificationUrl);
+                """.formatted(HtmlUtils.htmlEscape(username), verificationUrl);
 
             helper.setText(htmlBody, true);
             mailSender.send(message);
@@ -169,7 +170,7 @@ public class EmailService {
                     <p style="font-size: 13px; color: #e11d48; font-weight: bold;">This link is single-use and will expire in 15 minutes.</p>
                     <p style="font-size: 13px; color: #666;">If you did not request a password reset, you can safely ignore this email. Your password will remain unchanged.</p>
                 </div>
-                """.formatted(username, resetUrl);
+                """.formatted(HtmlUtils.htmlEscape(username), resetUrl);
 
             helper.setText(htmlBody, true);
             mailSender.send(message);
@@ -214,7 +215,7 @@ public class EmailService {
                     <p>This is a confirmation that the password for your Yes Training App account has just been successfully changed.</p>
                     <p style="font-size: 13px; color: #666;">If you performed this action, no further steps are required. If you did not make this change, please contact support or reset your password immediately.</p>
                 </div>
-                """.formatted(username);
+                """.formatted(HtmlUtils.htmlEscape(username));
 
             helper.setText(htmlBody, true);
             mailSender.send(message);

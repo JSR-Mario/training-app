@@ -31,7 +31,7 @@ class InternalPathFilterTest {
         ServerWebExchange exchange = MockServerWebExchange.from(request);
 
         Mono<Void> result = filter.filter(exchange, filterChain);
-        result.subscribe();
+        result.block();
 
         assertEquals(HttpStatus.FORBIDDEN, exchange.getResponse().getStatusCode());
         verify(filterChain, never()).filter(any());
@@ -43,7 +43,7 @@ class InternalPathFilterTest {
         ServerWebExchange exchange = MockServerWebExchange.from(request);
 
         Mono<Void> result = filter.filter(exchange, filterChain);
-        result.subscribe();
+        result.block();
 
         verify(filterChain, times(1)).filter(exchange);
     }
