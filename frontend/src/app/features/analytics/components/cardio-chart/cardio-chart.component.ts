@@ -1,4 +1,4 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, inject, signal, input, effect } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { BaseChartDirective } from 'ng2-charts';
 import { ChartConfiguration, ChartType, TooltipItem } from 'chart.js';
@@ -18,8 +18,21 @@ export type CardioTimeRange = '7D' | '1M' | '1Y' | 'ALL';
 export class CardioChartComponent implements OnInit {
   private cardioService = inject(CardioLogService);
 
+  externalLogs = input<CardioLogResponse[] | null>(null);
+
   isLoading = signal(true);
   logs = signal<CardioLogResponse[]>([]);
+
+  constructor() {
+    effect(() => {
+      const provided = this.externalLogs();
+      if (provided !== null) {
+        this.logs.set(provided);
+        this.updateChart();
+        this.isLoading.set(false);
+      }
+    });
+  }
 
   activeRange = signal<CardioTimeRange>('7D');
 
@@ -89,7 +102,9 @@ export class CardioChartComponent implements OnInit {
   };
 
   ngOnInit() {
-    this.loadLogs();
+    if (this.externalLogs() === null) {
+      this.loadLogs();
+    }
   }
 
   reload() {

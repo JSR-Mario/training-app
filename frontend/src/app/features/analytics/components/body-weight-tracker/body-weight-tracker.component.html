@@ -45,7 +45,7 @@
 
     <!-- Time Ranges -->
     <div class="flex gap-1.5 p-1 bg-gray-200 dark:bg-gray-900 rounded-lg shrink-0">
-      @for (range of ['1M', '3M', '6M', '1Y', 'ALL']; track range) {
+      @for (range of timeRanges; track range) {
         <button
           (click)="setRange(range)"
           [class.bg-accent-pos]="activeRange() === range"

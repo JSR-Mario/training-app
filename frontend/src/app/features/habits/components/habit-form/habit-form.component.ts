@@ -103,6 +103,10 @@ export class HabitFormComponent {
   
   isSubmitting = false;
   HabitFrequency = HabitFrequency;
+
+  resetSubmitting() {
+    this.isSubmitting = false;
+  }
   
   form = this.fb.nonNullable.group({
     title: ['', Validators.required],

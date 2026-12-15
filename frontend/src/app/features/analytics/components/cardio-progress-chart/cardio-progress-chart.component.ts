@@ -93,7 +93,7 @@ export interface CardioFilterOption {
                 @if (maxDistance()) {
                   {{ maxDistance() }} <span class="text-xs text-slate-500 font-normal">km</span>
                 } @else {
-                  —
+                  -
                 }
               </div>
             </div>
@@ -120,7 +120,7 @@ export interface CardioFilterOption {
             <div class="min-w-0">
               <div class="text-xs text-slate-500 dark:text-slate-400 font-medium truncate">Best Pace (PR)</div>
               <div class="text-lg font-bold text-slate-900 dark:text-white truncate">
-                {{ bestPace() || '—' }}
+                {{ bestPace() || '-' }}
               </div>
             </div>
           </div>

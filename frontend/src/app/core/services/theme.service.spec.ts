@@ -61,4 +61,13 @@ describe('ThemeService', () => {
     expect(service.themeMode()).toBe('auto');
     expect(['light', 'dark']).toContain(service.resolvedThemeMode());
   });
+
+  it('should not call updatePreferences when syncing preferences from server', () => {
+    service.syncFromServer({ themeMode: 'dark', themePos: 'emerald', themeNeg: 'orange' });
+    TestBed.flushEffects();
+    expect(service.themeMode()).toBe('dark');
+    expect(service.positiveColor()).toBe('emerald');
+    expect(service.negativeColor()).toBe('orange');
+    expect(authServiceSpy.updatePreferences).not.toHaveBeenCalled();
+  });
 });

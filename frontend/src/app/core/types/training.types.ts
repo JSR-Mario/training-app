@@ -228,9 +228,10 @@ export interface DashboardSummaryResponse {
     volumePercentageChange: number;
   };
   bodyWeight: {
-    currentWeekAvgKg: number;
+    currentWeightKg: number;
     percentageChange: number;
     absoluteChangeKg: number;
+    timeframeLabel: string;
   };
   activityCalendar: ActivitySummary[];
   streak: {

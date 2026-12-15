@@ -1,6 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
-import { Observable } from 'rxjs';
+import { Observable, of } from 'rxjs';
 
 import { WeeklyVolumeSnapshot, ExerciseProgressEntry, DayVolumeEntry } from '../../../core/types/analytics.types';
 
@@ -21,6 +21,13 @@ export class AnalyticsService {
 
   getExerciseProgress(exerciseId: string): Observable<ExerciseProgressEntry[]> {
     return this.http.get<ExerciseProgressEntry[]>(`${this.apiUrl}/progress/${exerciseId}`);
+  }
+
+  getBatchExerciseProgress(exerciseIds: string[]): Observable<Record<string, ExerciseProgressEntry[]>> {
+    if (!exerciseIds || exerciseIds.length === 0) {
+      return of({});
+    }
+    return this.http.post<Record<string, ExerciseProgressEntry[]>>(`${this.apiUrl}/progress/batch`, { exerciseIds });
   }
 
   /**

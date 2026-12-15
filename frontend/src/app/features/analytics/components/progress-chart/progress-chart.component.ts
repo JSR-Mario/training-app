@@ -1,4 +1,4 @@
-import { Component, OnInit, inject, signal, computed, effect, input } from '@angular/core';
+import { Component, OnInit, OnDestroy, inject, signal, computed, effect, input } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { BaseChartDirective } from 'ng2-charts';
@@ -7,7 +7,7 @@ import { AnalyticsService } from '../../services/analytics.service';
 import { ProgramService } from '../../../programs/services/program.service';
 import { ExerciseService } from '../../../exercises/services/exercise.service';
 import { ExerciseProgressEntry } from '../../../../core/types/analytics.types';
-import { finalize, forkJoin, map, switchMap, of, Subject } from 'rxjs';
+import { finalize, forkJoin, switchMap, of, Subscription } from 'rxjs';
 
 import { Exercise, ExerciseTarget, DayTemplate, getBodyPartPath } from '../../../../core/types/training.types';
 import { ThemeService } from '../../../../core/services/theme.service';
@@ -26,7 +26,7 @@ interface ProgramBodyPart {
   templateUrl: './progress-chart.component.html',
   styles: ``
 })
-export class ProgressChartComponent implements OnInit {
+export class ProgressChartComponent implements OnInit, OnDestroy {
   private analyticsService = inject(AnalyticsService);
   private programService = inject(ProgramService);
   private exerciseService = inject(ExerciseService);
@@ -113,7 +113,7 @@ export class ProgressChartComponent implements OnInit {
   programs = signal<{id: string, name: string}[]>([]);
   selectedProgramId = signal<string>('');
 
-  private destroy$ = new Subject<void>();
+  private loadSub?: Subscription;
 
   constructor() {
     // When selected filters or theme signals change, recalculate the chart data
@@ -139,6 +139,10 @@ export class ProgressChartComponent implements OnInit {
       this.chartOptions = this.buildMiniChartOptions();
     }
     this.loadPrograms();
+  }
+
+  ngOnDestroy() {
+    this.loadSub?.unsubscribe();
   }
 
   private loadPrograms() {
@@ -170,90 +174,65 @@ export class ProgressChartComponent implements OnInit {
   }
 
   private loadProgramData(programId: string) {
+    this.loadSub?.unsubscribe();
     this.isLoading.set(true);
     this.programBodyParts.set([]);
     this.uniqueDayNames.set([]);
     this.bodyPartData.clear();
     this.resetChart();
 
-    this.programService.getWeeks(programId).pipe(
-      switchMap(weeks => {
-        if (!weeks || weeks.length === 0) return of([]);
-        // Fetch all days for all weeks
-        const dayRequests = weeks.map(w => this.programService.getDays(w.id));
-        return forkJoin(dayRequests);
-      }),
-      switchMap(daysArray => {
-        const allDays = daysArray.flat();
+    this.loadSub = forkJoin({
+      structure: this.programService.getProgramStructure(programId),
+      catalog: this.exerciseService.getExercises()
+    }).pipe(
+      switchMap(({ structure, catalog }) => {
+        const allDays = structure?.days ?? [];
         this.programDays = allDays;
-        
+        this.catalogExercises = catalog ?? [];
+
         const uniqueNames = Array.from(new Set(allDays.map(d => d.name))).sort();
         this.uniqueDayNames.set(uniqueNames);
 
-        if (allDays.length === 0) return of([]);
-        // Fetch exercises for all days
-        const exerciseReqs = allDays.map(d => this.programService.getDayExercises(d.id));
-        return forkJoin(exerciseReqs);
-      }),
-      switchMap(dayExercisesArray => {
-        const allDayExercises = dayExercisesArray.flat();
-        const uniqueExIds = Array.from(new Set(allDayExercises.map(ex => ex.exerciseId)));
-        
-        if (uniqueExIds.length === 0) return of([]);
-
-        return this.exerciseService.getExercises().pipe(
-          map(catalog => {
-            this.catalogExercises = catalog;
-            return uniqueExIds;
-          })
-        );
-      }),
-      switchMap(uniqueExIds => {
-        if (!uniqueExIds || uniqueExIds.length === 0) {
-          return of([]);
+        const uniqueExIds = structure?.uniqueExerciseIds ?? [];
+        if (uniqueExIds.length === 0) {
+          return of<Record<string, ExerciseProgressEntry[]>>({});
         }
-        
-        // Fetch progress for all these unique exercises
-        const progressReqs = uniqueExIds.map(id => 
-          this.analyticsService.getExerciseProgress(id).pipe(
-            map(data => ({ exerciseId: id, data }))
-          )
-        );
-        
-        return forkJoin(progressReqs);
+        return this.analyticsService.getBatchExerciseProgress(uniqueExIds);
       }),
       finalize(() => this.isLoading.set(false))
     ).subscribe({
-      next: (results: { exerciseId: string; data: ExerciseProgressEntry[] }[]) => {
-        if (!results || results.length === 0) {
+      next: (progressByExercise: Record<string, ExerciseProgressEntry[]>) => {
+        const entries = Object.entries(progressByExercise || {});
+        if (entries.length === 0) {
           this.resetChart();
           return;
         }
 
+        const catalogById = new Map(this.catalogExercises.map(c => [c.id, c]));
         const bodyPartsSet = new Set<string>();
         const mappedData = new Map<string, { weekNumber: number, dayTemplateId: string, volume: number }[]>();
 
-        for (const res of results) {
-          const catEx = this.catalogExercises.find(c => c.id === res.exerciseId);
+        for (const [exerciseId, progressList] of entries) {
+          const catEx = catalogById.get(exerciseId);
           if (!catEx || !catEx.targets) {
             continue;
           }
 
           catEx.targets.forEach((target: ExerciseTarget) => {
-             const path = getBodyPartPath(target.bodyPart);
-             const bp = path ? path.group : target.bodyPart;
-             bodyPartsSet.add(bp);
+            const path = getBodyPartPath(target.bodyPart);
+            const bp = path ? path.group : target.bodyPart;
+            bodyPartsSet.add(bp);
           });
 
-          res.data.forEach(entry => {
+          (progressList ?? []).forEach(entry => {
             // fallback to 1 if weekNumber is missing for old data
-            const week = entry.weekNumber || 1; 
+            const week = entry.weekNumber || 1;
 
             catEx.targets.forEach((target: ExerciseTarget) => {
               const path = getBodyPartPath(target.bodyPart);
               const bp = path ? path.group : target.bodyPart;
               const volumeForBp = entry.totalVolumeKg * target.targetValue;
-              
+
               if (!mappedData.has(bp)) mappedData.set(bp, []);
               mappedData.get(bp)!.push({ weekNumber: week, dayTemplateId: entry.dayTemplateId, volume: volumeForBp });
             });
@@ -266,7 +245,7 @@ export class ProgressChartComponent implements OnInit {
           checked: true,
           color: this.colorPalette[index % this.colorPalette.length]
         }));
-        
+
         this.programBodyParts.set(bps);
         this.bodyPartData = mappedData;
 

@@ -1,4 +1,5 @@
-import { Component, inject, signal, computed, ElementRef, HostListener, effect } from '@angular/core';
+import { Component, DestroyRef, inject, signal, computed, ElementRef, HostListener, effect } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterOutlet, RouterLink, RouterLinkActive, NavigationEnd, Router } from '@angular/router';
 import { CommonModule } from '@angular/common';
 import { AuthService } from '../../../core/auth/auth.service';
@@ -118,7 +119,7 @@ import { CoachMarkComponent } from '../../../shared/components/coach-mark/coach-
             </svg>
             <span class="font-medium">Request Feature</span>
           </a>
-          <a href="https://www.jsr-mario.com/" class="flex items-center px-4 py-3 text-sm text-gray-500 dark:text-gray-400 rounded-xl hover:bg-gray-50 dark:hover:bg-gray-800/50 hover:text-black dark:hover:text-white transition-colors">
+          <a href="https://www.jsr-mario.com/" target="_blank" rel="noopener noreferrer" class="flex items-center px-4 py-3 text-sm text-gray-500 dark:text-gray-400 rounded-xl hover:bg-gray-50 dark:hover:bg-gray-800/50 hover:text-black dark:hover:text-white transition-colors">
             <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 mr-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
             </svg>
@@ -387,12 +388,15 @@ export class BaseLayoutComponent {
       }
     });
 
-    // We could use HostListener for resize, but window event listener is fine too.
-    window.addEventListener('resize', this.onResize.bind(this));
+    const destroyRef = inject(DestroyRef);
+    const resizeHandler = () => this.onResize();
+    window.addEventListener('resize', resizeHandler);
+    destroyRef.onDestroy(() => window.removeEventListener('resize', resizeHandler));
 
     // Reload level on navigation to dashboard
     this.router.events.pipe(
-      filter((event): event is NavigationEnd => event instanceof NavigationEnd)
+      filter((event): event is NavigationEnd => event instanceof NavigationEnd),
+      takeUntilDestroyed(destroyRef)
     ).subscribe((event) => {
       if (event.urlAfterRedirects === '/dashboard') {
         this.loadLevel();
