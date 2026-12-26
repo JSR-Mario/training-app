@@ -32,7 +32,7 @@ I built Yes App to track my own workouts, manage fitness programs, and analyze l
    - **Self-Hosted Linux Server (Debian 12)**: Docker Compose host running production alongside an isolated containerized development/staging replica behind dedicated Cloudflare Tunnels.
    - **GitHub Actions & Self-Hosted Runner**: CI runs Java 21 Maven verification and Node 24 Angular unit tests, build, and lint on PRs (`develop` and `main`). CD uses path filtering (`dorny/paths-filter`) to build and push only modified multi-stage images to GHCR, then deploys locally via a self-hosted runner using container healthchecks (`docker compose up -d --wait`).
    - **Transactional SMTP (Resend / SMTP)**: Delivers account verification links, password reset links, and Grafana infrastructure alerts.
-   - **AWS S3**: Daily automated 3:00 AM cron backups (`scripts/backup-s3.sh`) storing compressed PostgreSQL snapshots (`.sql.gz`).
+   - **Google Cloud Storage (GCS)**: Daily automated 3:00 AM cron backups (`scripts/backup-gcs.sh`) storing compressed PostgreSQL snapshots (`.sql.gz`), with a 15-day lifecycle rule that deletes older snapshots automatically.
 
 ## Tech Stack
 
@@ -125,11 +125,13 @@ sudo usermod -aG docker $USER
 newgrp docker
 ```
 
-**Install AWS CLI v2** (required for S3 backups):
+**Install Google Cloud CLI** (required for GCS backups, installed in the user home so cron can find it without sudo):
 ```bash
-sudo apt update && sudo apt install -y unzip curl
-curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "awscliv2.zip"
-unzip awscliv2.zip && sudo ./aws/install && rm -rf aws awscliv2.zip
+cd /tmp && curl -fsSLO https://dl.google.com/dl/cloudsdk/channels/rapid/downloads/google-cloud-cli-linux-x86_64.tar.gz
+mkdir -p ~/.local/bin && tar -xzf google-cloud-cli-linux-x86_64.tar.gz -C ~/.local && rm -f google-cloud-cli-linux-x86_64.tar.gz
+~/.local/google-cloud-sdk/install.sh --quiet --usage-reporting=false --path-update=false --command-completion=false
+ln -sf ~/.local/google-cloud-sdk/bin/gcloud ~/.local/bin/gcloud
+gcloud config set component_manager/disable_update_check true
 ```
 
 **Allocate 4 GB Swap Space** to protect against OOM errors on constrained hosts:
@@ -148,7 +150,7 @@ echo 'vm.swappiness=10' | sudo tee -a /etc/sysctl.conf
 1. Generate an SSH keypair on the host (`ssh-keygen -t ed25519`) and register the public key in GitHub so the server and CD pipeline can pull via SSH.
 2. Clone the repository and navigate to the project root.
 3. Create your `.env` file from `.env.example` and fill in all production values (`chmod 600 .env`).
-4. Run `aws configure` to grant S3 access to the backup and restore scripts.
+4. Authenticate the Google Cloud CLI with the backup service account (`roles/storage.objectCreator` and `roles/storage.objectViewer` on the bucket only): `gcloud auth activate-service-account --key-file=/path/to/key.json`, then delete the key file.
 5. **Configure the GitHub Actions Self-Hosted Runner:** `.github/workflows/cd.yml` deploys locally via `runs-on: self-hosted` (no public SSH port or server IP secrets are required in GitHub Actions). Register a new self-hosted runner under `Settings -> Actions -> Runners`, install it as a `systemd --user` service, and enable linger so it starts automatically on boot:
    ```bash
    sudo loginctl enable-linger $USER
@@ -166,7 +168,7 @@ docker compose up -d --wait
 ```
 *Flyway automatically creates all required schemas (`auth`, `training`, `analytics`) and tables on first startup.*
 
-**Option B: Restore from an S3 Backup**
+**Option B: Restore from a GCS Backup**
 
 If you have an existing backup, do **not** start the full stack yet. If you already ran `docker compose up -d`, wipe the database volumes first (`docker compose down -v`) to prevent Flyway from creating conflicting schemas.
 
@@ -174,13 +176,13 @@ If you have an existing backup, do **not** start the full stack yet. If you alre
    ```bash
    docker compose up -d --wait postgres
    ```
-2. Restore the dump using either a specific date (`YYYY-MM-DD`) or a full S3 URI:
+2. Restore the dump using either a specific date (`YYYY-MM-DD`) or a full GCS URI:
    ```bash
-   # By date (picks the latest snapshot for that day from S3_BUCKET)
-   ./scripts/restore-from-s3.sh 2026-12-07
+   # By date (picks the latest snapshot for that day from GCS_BUCKET)
+   ./scripts/restore-from-gcs.sh 2026-12-26
 
-   # Or by exact S3 URI
-   ./scripts/restore-from-s3.sh s3://your-bucket-name/db-backup-2026-12-07_00-01-48.sql.gz
+   # Or by exact GCS URI
+   ./scripts/restore-from-gcs.sh gs://your-bucket-name/db-backup-2026-12-26_03-00-01.sql.gz
    ```
 3. Once the restore completes without `already exists` errors, bring up the full stack:
    ```bash
@@ -189,10 +191,12 @@ If you have an existing backup, do **not** start the full stack yet. If you alre
 
 ### 4. Database Backups
 
-**Manual backup** -- push a compressed snapshot to your configured `S3_BUCKET` on demand:
+**Manual backup:** push a compressed snapshot to your configured `GCS_BUCKET` on demand:
 ```bash
-./scripts/backup-s3.sh
+./scripts/backup-gcs.sh
 ```
+
+**Retention:** the bucket has a lifecycle rule (`Delete` when `age >= 15` days), so only the last 15 daily snapshots are kept. The backup service account cannot delete or overwrite objects.
 
 **Automated backups via cron** -- run a snapshot every day at 3:00 AM:
 
@@ -200,13 +204,14 @@ If you have an existing backup, do **not** start the full stack yet. If you alre
    ```bash
    crontab -e
    ```
-2. Add the following lines (replace `/path/to/training-app` with your actual project path and ensure `PATH` includes the directory containing `aws`, such as `/usr/local/bin` or `$HOME/.local/bin`):
+2. Add the following lines (replace `/path/to/training-app` with your actual project path and ensure `PATH` includes the directory containing `gcloud`, such as `/usr/local/bin` or `$HOME/.local/bin`):
    ```cron
    PATH=/home/your-user/.local/bin:/usr/local/bin:/usr/bin:/bin
-   # Run AWS S3 Database Backup every day at 03:00 AM
-   0 3 * * * cd /path/to/training-app && ./scripts/backup-s3.sh >> /path/to/training-app/db-backup.log 2>&1
+   SHELL=/bin/bash
+   # Run GCS Database Backup every day at 03:00 AM (bucket lifecycle keeps 15 days)
+   0 3 * * * cd /path/to/training-app && ./scripts/backup-gcs.sh >> /path/to/training-app/db-backup.log 2>&1
    ```
-   *Ensure the AWS CLI is configured with the correct IAM permissions for the user running the cron job.*
+   *Ensure the Google Cloud CLI is authenticated with the backup service account for the user running the cron job.*
 
 ## Environment Variables
 
@@ -224,7 +229,7 @@ The application relies strictly on environment variables for all secrets and con
 - **`CLOUDFLARE_TUNNEL_TOKEN`**: Tunnel authentication token for secure Zero Trust ingress.
 - **`COOKIE_SECURE`**: Set to `true` in production to enforce `Secure` on refresh token cookies.
 - **`AUTH_SERVICE_URL` / `TRAINING_SERVICE_URL` / `ANALYTICS_SERVICE_URL`**: Internal service base URLs used by the Gateway and `training-service`.
-- **`S3_BUCKET`**: Target AWS S3 bucket URI for automated database snapshots.
+- **`GCS_BUCKET`**: Target Google Cloud Storage bucket URI (`gs://bucket-name`) for automated database snapshots.
 - **`SPRING_MAIL_HOST` / `SPRING_MAIL_PORT` / `SPRING_MAIL_USERNAME` / `SPRING_MAIL_PASSWORD`**: Transactional SMTP credentials (e.g., Resend) shared by `auth-service` (account verification and password reset emails) and Grafana (`GF_SMTP_*` automated infrastructure alerts).
 - **`APP_FRONTEND_URL`**: Public-facing web URL included in account verification and password reset links.
 - **`GRAFANA_PASSWORD`**: Admin password for the Grafana UI. Defaults to `admin` if not set.
@@ -269,8 +274,8 @@ ANALYTICS_SERVICE_URL=http://analytics-service:8083
 # --- Cloudflare -----------------------------------------------
 CLOUDFLARE_TUNNEL_TOKEN=<from-cloudflare-zero-trust-dashboard>
 
-# --- AWS S3 Backups -------------------------------------------
-S3_BUCKET=s3://your-bucket-name/backups
+# --- GCS Backups ----------------------------------------------
+GCS_BUCKET=gs://your-bucket-name
 
 # --- Email (Transactional SMTP: Auth & Grafana Alerts) --------
 SPRING_MAIL_HOST=smtp.example.com
@@ -288,11 +293,11 @@ GRAFANA_PASSWORD=<your-grafana-password>
 The production environment runs on a self-hosted Debian 12 Linux server, secured behind Cloudflare Tunnels (Zero Trust Access) with zero public application ports exposed.
 
 - **Zero-Downtime Delivery:** Merges to `main` trigger `.github/workflows/cd.yml`, which detects modified services via `dorny/paths-filter`, builds and pushes only affected multi-stage Docker images to GHCR, and deploys locally on a self-hosted GitHub Actions runner using `docker compose up -d --wait` and Caddy upstream retry buffering.
-- **Automated Backups & Recovery:** Host-level cron jobs (`scripts/backup-s3.sh`) push daily compressed PostgreSQL snapshots to AWS S3, paired with `scripts/restore-from-s3.sh` for fast disaster recovery or server migration.
+- **Automated Backups & Recovery:** Host-level cron jobs (`scripts/backup-gcs.sh`) push daily compressed PostgreSQL snapshots to Google Cloud Storage (15-day retention via bucket lifecycle), paired with `scripts/restore-from-gcs.sh` for fast disaster recovery or server migration.
 
 ### Dev Environment CD (`cd-dev.yml`)
 
 - **Triggers:** Runs automatically on pushes or merges to `develop`, and can be triggered manually on any branch via `workflow_dispatch` (`gh workflow run cd-dev.yml --ref <branch>`). Note that GitHub only enables `workflow_dispatch` once `cd-dev.yml` exists on the default branch (`main`).
-- **Image Build & Tags:** Builds all 5 application services (`api-gateway`, `auth-service`, `training-service`, `analytics-service`, `frontend`) on GitHub-hosted runners and pushes them to GHCR with the `:dev` and `:dev-<sha>` tags.
+- **Image Build & Tags:** Detects modified services with `dorny/paths-filter` (building all 5 only on `workflow_dispatch` or shared Docker/workflow changes), caches Docker layers via Buildx (`type=gha`), and pushes affected images (`api-gateway`, `auth-service`, `training-service`, `analytics-service`, `frontend`) to GHCR with the `:dev` and `:dev-<sha>` tags.
 - **Non-Destructive Dev Deploy:** The self-hosted runner deploys to `/home/jsr-mario/training-app-dev` (Compose project `training-app-dev`, served at `https://dev-app.jsr-mario.com`) without running any `git` commands in that working tree. It injects a temporary Compose override file outside the repository that swaps the `:local` image definitions for the GHCR `:dev` images, runs `pull`, and updates containers with `up -d --wait --no-build`.
 - **Coexistence with Local Builds:** Last deploy wins. Running a local `docker compose up -d --build <service>` afterwards switches that service back to its `:local` image until the next `CD Dev` run.

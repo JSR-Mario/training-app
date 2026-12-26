@@ -1,11 +1,14 @@
 #!/bin/bash
 # ==============================================================================
-# Automated PostgreSQL Backup to AWS S3
+# Automated PostgreSQL Backup to Google Cloud Storage (GCS)
 #
 # Requirements:
 # - Run this script from the directory containing docker-compose.yml
-# - AWS CLI must be installed and configured (`aws configure`)
-# - .env file must exist and contain POSTGRES_USER, POSTGRES_DB, and S3_BUCKET
+# - Google Cloud CLI (`gcloud`) must be installed and authenticated with a
+#   service account that has roles/storage.objectCreator on the bucket
+# - .env file must exist and contain POSTGRES_USER, POSTGRES_DB, and GCS_BUCKET
+#   (e.g. GCS_BUCKET=gs://your-bucket-name)
+# - Retention (15 days) is enforced by the bucket lifecycle rule, not by this script
 # ==============================================================================
 
 set -euo pipefail
@@ -21,10 +24,11 @@ else
   exit 1
 fi
 
-if [ -z "${S3_BUCKET:-}" ]; then
-  echo "Error: S3_BUCKET is not set in .env file. Please add S3_BUCKET=s3://your-bucket-name"
+if [[ "${GCS_BUCKET:-}" != gs://* ]]; then
+  echo "Error: GCS_BUCKET must be set in .env (e.g. GCS_BUCKET=gs://your-bucket-name)"
   exit 1
 fi
+GCS_BUCKET="${GCS_BUCKET%/}"
 
 TIMESTAMP=$(date +"%Y-%m-%d_%H-%M-%S")
 BACKUP_FILE="db-backup-${TIMESTAMP}.sql.gz"
@@ -42,9 +46,11 @@ if [ ! -s "${BACKUP_PATH}" ]; then
   exit 1
 fi
 
+gzip -t "${BACKUP_PATH}"
+
 echo "[$(date)] Backup created locally at ${BACKUP_PATH} ($(du -h "${BACKUP_PATH}" | cut -f1))"
 
-echo "[$(date)] Uploading to S3 bucket: ${S3_BUCKET}..."
-aws s3 cp "${BACKUP_PATH}" "${S3_BUCKET}/${BACKUP_FILE}"
+echo "[$(date)] Uploading to GCS bucket: ${GCS_BUCKET}..."
+gcloud storage cp --quiet "${BACKUP_PATH}" "${GCS_BUCKET}/${BACKUP_FILE}"
 
 echo "[$(date)] Backup completed successfully!"

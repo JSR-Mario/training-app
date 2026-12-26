@@ -30,8 +30,8 @@
       {
         "id": "infra-external-services",
         "label": "CI/CD & External Cloud",
-        "focus": ["cloudflare", "s3_backup", "smtp", "github_actions", "ghcr"],
-        "note": "Cloudflare Edge, AWS S3 daily snapshots, Resend transactional SMTP, and Self-Hosted Runner CD."
+        "focus": ["cloudflare", "gcs_backup", "smtp", "github_actions", "ghcr"],
+        "note": "Cloudflare Edge, Google Cloud Storage daily snapshots, Resend transactional SMTP, and Self-Hosted Runner CD."
       }
     ]
   },
@@ -60,7 +60,7 @@
     { "id": "github_actions", "type": "external", "label": "GitHub Actions", "sublabel": "CI: test+lint / CD: path-filter", "pos": [955, 30], "size": [175, 50], "tag": "Self-Hosted CD" },
     { "id": "ghcr", "type": "cloud", "label": "GHCR", "sublabel": "Container Registry", "pos": [965, 145], "size": [155, 48], "tag": "ghcr.io" },
 
-    { "id": "s3_backup", "type": "cloud", "label": "AWS S3 Bucket", "sublabel": "Compressed Snapshots", "pos": [160, 780], "size": [155, 50], "tag": "Daily 3AM Cron" },
+    { "id": "gcs_backup", "type": "cloud", "label": "GCS Bucket", "sublabel": "Compressed Snapshots (15d)", "pos": [160, 780], "size": [155, 50], "tag": "Daily 3AM Cron" },
     { "id": "smtp", "type": "external", "label": "Transactional SMTP", "sublabel": "Resend (Auth & Alerts)", "pos": [710, 780], "size": [165, 50], "tag": "External SMTP" }
   ],
   "boundaries": [
@@ -98,7 +98,7 @@
     { "id": "analytics-to-pg", "from": "analytics", "to": "postgres", "label": "analytics", "fromSide": "bottom", "toSide": "top", "labelDy": 18 },
     { "id": "auth-to-pg", "from": "auth", "to": "postgres", "label": "auth schema", "fromSide": "bottom", "toSide": "right" },
 
-    { "id": "pg-to-s3", "from": "postgres", "to": "s3_backup", "label": "S3 Snapshot (3AM)", "variant": "dashed", "fromSide": "bottom", "toSide": "top", "labelDy": 24 },
+    { "id": "pg-to-gcs", "from": "postgres", "to": "gcs_backup", "label": "GCS Snapshot (3AM)", "variant": "dashed", "fromSide": "bottom", "toSide": "top", "labelDy": 24 },
     { "id": "auth-to-smtp", "from": "auth", "to": "smtp", "label": "Verify & Reset", "variant": "dashed", "fromSide": "bottom", "toSide": "left" },
 
     { "id": "prom-scrape-gw", "from": "prometheus", "to": "gateway", "label": "Scrape :8090", "variant": "dashed", "fromSide": "left", "toSide": "right" },
@@ -137,7 +137,7 @@
       "title": "Self-Hosted Infra & Cloud",
       "items": [
         "Debian 12 self-hosted Linux server (prod + isolated dev replica)",
-        "Daily 3:00 AM cron pg_dump compressed snapshots to AWS S3",
+        "Daily 3:00 AM cron pg_dump compressed snapshots to Google Cloud Storage (15-day retention)",
         "Resend transactional SMTP for auth flows & Grafana alerts",
         "GHCR stores multi-stage container images per service"
       ]
