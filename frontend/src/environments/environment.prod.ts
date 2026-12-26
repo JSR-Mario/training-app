@@ -1,6 +1,6 @@
 export const environment = {
   production: true,
   apiUrl: '',
-  appVersion: 'v1.14.4'
+  appVersion: 'v1.14.5'
 };
 

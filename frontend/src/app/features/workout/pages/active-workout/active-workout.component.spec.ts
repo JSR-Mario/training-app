@@ -2,8 +2,8 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActiveWorkoutComponent } from './active-workout.component';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { ActivatedRoute, Router } from '@angular/router';
-import { of, throwError } from 'rxjs';
+import { ActivatedRoute, Router, UrlTree } from '@angular/router';
+import { EMPTY, of, throwError } from 'rxjs';
 import { WorkoutService } from '../../services/workout.service';
 import { ProgramService } from '../../../programs/services/program.service';
 import { ExerciseService } from '../../../exercises/services/exercise.service';
@@ -62,7 +62,15 @@ describe('ActiveWorkoutComponent', () => {
             queryParams: of({}) 
           } 
         },
-        { provide: Router, useValue: jasmine.createSpyObj('Router', ['navigate']) },
+        {
+          provide: Router,
+          useValue: {
+            ...jasmine.createSpyObj('Router', ['navigate', 'createUrlTree', 'serializeUrl']),
+            events: EMPTY,
+            createUrlTree: jasmine.createSpy('createUrlTree').and.returnValue({} as UrlTree),
+            serializeUrl: jasmine.createSpy('serializeUrl').and.returnValue('/analytics')
+          }
+        },
         { provide: WorkoutService, useValue: workoutServiceSpy },
         { provide: ProgramService, useValue: programServiceSpy },
         { provide: ExerciseService, useValue: exerciseServiceSpy },
@@ -467,6 +475,67 @@ describe('ActiveWorkoutComponent', () => {
       // Should be rolled back to original order
       expect(component.exercises()[0].id).toBe('se-1');
       expect(component.exercises()[1].id).toBe('se-2');
+    });
+
+    it('should render large Move Up and Move Down buttons without per-row mini buttons in the options modal', () => {
+      const workoutService = TestBed.inject(WorkoutService);
+      (workoutService.reorderSessionExercises as jasmine.Spy).and.returnValue(of([]));
+
+      fixture.detectChanges();
+
+      component.isLoading.set(false);
+      component.sessionId.set('test-id');
+      component.session.set({
+        id: 'test-id',
+        dayTemplateId: 'dt-1',
+        dayTemplateName: 'Push Day',
+        performedOn: '2026-01-01',
+        weekNumber: 1,
+        durationSeconds: 0,
+        startedAt: '2026-01-01T00:00:00Z',
+        completedAt: null,
+        notes: ''
+      });
+      const firstEx: DayExercise = {
+        id: 'se-1', exerciseId: 'e1', exerciseName: 'Bench Press', sets: 3, reps: 10, sortOrder: 0,
+        isAmrap: false, unilateral: false, isBodyweight: false
+      };
+      const secondEx: DayExercise = {
+        id: 'se-2', exerciseId: 'e2', exerciseName: 'Incline Dumbbell Press', sets: 3, reps: 10, sortOrder: 1,
+        isAmrap: false, unilateral: false, isBodyweight: false
+      };
+      component.exercises.set([firstEx, secondEx]);
+      component.initForms([firstEx, secondEx]);
+      component.openOptionsModal('se-1');
+      fixture.detectChanges();
+
+      const host: HTMLElement = fixture.nativeElement;
+      const buttons = Array.from(host.querySelectorAll('button'));
+      const moveUpBtn = buttons.find(b => b.textContent?.includes('Move Up')) as HTMLButtonElement | undefined;
+      const moveDownBtn = buttons.find(b => b.textContent?.includes('Move Down')) as HTMLButtonElement | undefined;
+
+      expect(moveUpBtn).toBeDefined();
+      expect(moveDownBtn).toBeDefined();
+      expect(moveUpBtn!.disabled).toBeTrue();
+      expect(moveDownBtn!.disabled).toBeFalse();
+
+      const item1El = host.querySelector('#reorder-item-se-1');
+      const item2El = host.querySelector('#reorder-item-se-2');
+      expect(item1El).not.toBeNull();
+      expect(item2El).not.toBeNull();
+      expect(item1El!.querySelectorAll('button').length).toBe(0);
+      expect(item2El!.querySelectorAll('button').length).toBe(0);
+
+      moveDownBtn!.click();
+      fixture.detectChanges();
+
+      expect(component.exercises()[1].id).toBe('se-1');
+      expect(workoutService.reorderSessionExercises).toHaveBeenCalledWith('test-id', [
+        { id: 'se-2', sortOrder: 0 },
+        { id: 'se-1', sortOrder: 1 }
+      ]);
+      expect(moveUpBtn!.disabled).toBeFalse();
+      expect(moveDownBtn!.disabled).toBeTrue();
     });
 
     it('should return suggestion for next set correctly', () => {

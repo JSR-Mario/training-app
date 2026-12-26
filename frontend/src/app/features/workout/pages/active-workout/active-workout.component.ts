@@ -743,7 +743,7 @@ import { DayVolumeEntry } from '../../../../core/types/analytics.types';
       <!-- Exercise Options Modal (Root Level Overlay) -->
       @if (optionsExercise(); as ex) {
         <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-white/80 dark:bg-[#121212]/80 backdrop-blur-sm">
-          <div class="solid-card rounded-2xl w-full max-w-md overflow-hidden shadow-2xl relative p-6">
+          <div class="solid-card rounded-2xl w-full max-w-md max-h-[90vh] overflow-y-auto shadow-2xl relative p-6">
             <button (click)="closeOptionsModal()" class="absolute top-4 right-4 text-gray-500 hover:text-black dark:hover:text-white text-lg">✕</button>
             <h3 class="text-xl font-bold mb-5 text-black dark:text-white pr-6 inline-flex items-center gap-2 flex-wrap">
               @if (ex.isPublic) {
@@ -781,52 +781,53 @@ import { DayVolumeEntry } from '../../../../core/types/analytics.types';
                   </span>
                 </div>
 
-                <!-- Sequence Preview List with Reorder Buttons -->
-                <div class="max-h-48 overflow-y-auto space-y-1.5 pr-1">
+                <!-- Direct Move Up / Move Down for Current Exercise -->
+                <div class="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    (click)="moveExercise(ex.id, -1)"
+                    [disabled]="getExerciseIndex(ex.id) === 0"
+                    class="py-2 px-3 flex items-center justify-center gap-1.5 rounded-lg bg-white dark:bg-gray-700 hover:bg-gray-100 dark:hover:bg-gray-600 border border-gray-200 dark:border-gray-600 text-sm font-semibold text-black dark:text-white disabled:opacity-40 disabled:cursor-not-allowed transition-colors shadow-sm">
+                    <span>&uarr; Move Up</span>
+                  </button>
+                  <button
+                    type="button"
+                    (click)="moveExercise(ex.id, 1)"
+                    [disabled]="getExerciseIndex(ex.id) === exercises().length - 1"
+                    class="py-2 px-3 flex items-center justify-center gap-1.5 rounded-lg bg-white dark:bg-gray-700 hover:bg-gray-100 dark:hover:bg-gray-600 border border-gray-200 dark:border-gray-600 text-sm font-semibold text-black dark:text-white disabled:opacity-40 disabled:cursor-not-allowed transition-colors shadow-sm">
+                    <span>&darr; Move Down</span>
+                  </button>
+                </div>
+
+                <!-- Sequence Preview List -->
+                <div class="max-h-44 overflow-y-auto space-y-1.5 pr-1 border-t border-gray-200 dark:border-gray-700/60 pt-2">
                   @for (item of exercises(); track item.id; let idx = $index) {
-                    <div 
+                    <div
                       [id]="'reorder-item-' + item.id"
-                      class="flex items-center justify-between p-2 rounded-lg text-xs transition-colors text-black dark:text-white"
+                      class="flex items-center p-2 rounded-lg text-xs transition-colors text-black dark:text-white"
                       [class.bg-accent-pos/15]="item.id === ex.id"
                       [class.border]="item.id === ex.id"
                       [class.border-accent-pos/40]="item.id === ex.id"
                       [class.font-bold]="item.id === ex.id"
                       [class.bg-white]="item.id !== ex.id"
                       [class.dark:bg-gray-900/60]="item.id !== ex.id">
-                      
-                      <div class="flex items-center gap-2 min-w-0 pr-2">
+
+                      <div class="flex items-center gap-2 min-w-0">
                         <span class="font-bold px-1.5 py-0.5 rounded bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 shrink-0">
                           {{ idx + 1 }}
                         </span>
-                        <span class="truncate inline-flex items-center gap-1" [class.text-accent-pos]="item.id === ex.id">
+                        <span class="truncate inline-flex items-center gap-1 min-w-0" [class.text-accent-pos]="item.id === ex.id">
                           @if (item.isPublic) {
                             <svg class="w-3 h-3 text-purple-500 dark:text-purple-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064M15 20.488V18a2 2 0 012-2h3.064M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
                           }
-                          <span>{{ item.exerciseName }}</span>
+                          <span class="truncate">{{ item.exerciseName }}</span>
                           @if (item.equipmentBrand) {
-                            <span class="text-[10px] text-gray-500 dark:text-gray-400 font-normal">({{ item.equipmentBrand }})</span>
+                            <span class="text-[10px] text-gray-500 dark:text-gray-400 font-normal shrink-0">({{ item.equipmentBrand }})</span>
                           }
                           @if (item.unilateral) {
                             <span class="px-1 py-0.5 text-[8px] font-bold bg-amber-500/20 text-amber-500 dark:text-amber-400 rounded border border-amber-500/30 shrink-0">UNI</span>
                           }
                         </span>
-                      </div>
-                      
-                      <div class="flex items-center gap-1 shrink-0">
-                        <button 
-                          (click)="moveExercise(item.id, -1)" 
-                          [disabled]="idx === 0" 
-                          title="Move Up"
-                          class="w-6 h-6 flex items-center justify-center rounded bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 disabled:opacity-30 disabled:cursor-not-allowed text-xs font-bold transition-colors text-black dark:text-white">
-                          &uarr;
-                        </button>
-                        <button 
-                          (click)="moveExercise(item.id, 1)" 
-                          [disabled]="idx === exercises().length - 1" 
-                          title="Move Down"
-                          class="w-6 h-6 flex items-center justify-center rounded bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 disabled:opacity-30 disabled:cursor-not-allowed text-xs font-bold transition-colors text-black dark:text-white">
-                          &darr;
-                        </button>
                       </div>
                     </div>
                   }
