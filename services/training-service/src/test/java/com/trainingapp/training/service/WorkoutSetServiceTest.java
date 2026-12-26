@@ -495,4 +495,206 @@ class WorkoutSetServiceTest {
         assertThat(responses.get(1).isNewPr()).isFalse();
         assertThat(responses.get(2).performanceStatus()).isEqualTo("GOOD");
     }
+
+    @Test
+    void logSet_ReturnsGoodOnSet1_WhenSameDayTemplateMatchesDespiteRecentLowerVolumeOtherDay() {
+        sessionExercise.setReps(10);
+        sessionExercise.setRepsMax(20);
+        sessionExercise.setAmrap(false);
+
+        DayTemplate otherTemplate = new DayTemplate();
+        ReflectionTestUtils.setField(otherTemplate, "id", UUID.randomUUID());
+
+        WorkoutSession otherDaySession = new WorkoutSession();
+        ReflectionTestUtils.setField(otherDaySession, "id", UUID.randomUUID());
+        otherDaySession.setUserId(userId);
+        otherDaySession.setDayTemplate(otherTemplate);
+        otherDaySession.setCompletedAt(java.time.Instant.now().minusSeconds(86400));
+
+        SessionExercise otherDaySe = new SessionExercise();
+        ReflectionTestUtils.setField(otherDaySe, "id", UUID.randomUUID());
+        otherDaySe.setSession(otherDaySession);
+        otherDaySe.setExercise(exercise);
+        otherDaySe.setReps(8);
+        otherDaySe.setRepsMax(12);
+
+        WorkoutSession sameDaySession = new WorkoutSession();
+        ReflectionTestUtils.setField(sameDaySession, "id", UUID.randomUUID());
+        sameDaySession.setUserId(userId);
+        sameDaySession.setDayTemplate(session.getDayTemplate());
+        sameDaySession.setCompletedAt(java.time.Instant.now().minusSeconds(86400 * 5L));
+
+        SessionExercise sameDaySe = new SessionExercise();
+        ReflectionTestUtils.setField(sameDaySe, "id", UUID.randomUUID());
+        sameDaySe.setSession(sameDaySession);
+        sameDaySe.setExercise(exercise);
+        sameDaySe.setReps(10);
+        sameDaySe.setRepsMax(20);
+
+        WorkoutSet otherDaySet = buildSet(otherDaySession, otherDaySe, 1, 11, 186.8);
+        WorkoutSet sameDaySet = buildSet(sameDaySession, sameDaySe, 1, 19, 177.0);
+        WorkoutSet currentSet = buildSet(session, sessionExercise, 1, 19, 177.0);
+        WorkoutSet overrunSet = buildSet(session, sessionExercise, 1, 22, 177.0);
+
+        when(sessionRepository.findByIdAndUserId(sessionId, userId)).thenReturn(Optional.of(session));
+        when(sessionExerciseRepository.findById(sessionExerciseId)).thenReturn(Optional.of(sessionExercise));
+        when(setRepository.findCompletedSetsForExerciseExcludingSession(exercise.getId(), userId, sessionId))
+            .thenReturn(java.util.List.of(otherDaySet, sameDaySet));
+
+        when(setRepository.save(any(WorkoutSet.class))).thenReturn(currentSet);
+        when(setRepository.findBySessionIdOrderByLoggedAtAsc(sessionId)).thenReturn(java.util.List.of(currentSet));
+
+        WorkoutSetResponse response = setService.logSet(
+            sessionId, userId, new WorkoutSetRequest(sessionExerciseId, 1, 19, null, BigDecimal.valueOf(177.0))
+        );
+        assertThat(response.performanceStatus()).isEqualTo("GOOD");
+
+        // 177 x 22 exceeds maxReps (20), so this also proves Priority 1 picked sameDaySet (3363) instead of otherDaySet (2054.8)
+        when(setRepository.save(any(WorkoutSet.class))).thenReturn(overrunSet);
+        when(setRepository.findBySessionIdOrderByLoggedAtAsc(sessionId)).thenReturn(java.util.List.of(overrunSet));
+
+        WorkoutSetResponse overrunResponse = setService.logSet(
+            sessionId, userId, new WorkoutSetRequest(sessionExerciseId, 1, 22, null, BigDecimal.valueOf(177.0))
+        );
+        assertThat(overrunResponse.performanceStatus()).isEqualTo("GOOD");
+    }
+
+    @Test
+    void logSet_ReturnsGoodOnSet1_WhenDifferentDayTemplateMatchesProgrammedRepRange() {
+        sessionExercise.setReps(10);
+        sessionExercise.setRepsMax(20);
+        sessionExercise.setAmrap(false);
+
+        DayTemplate pull1Template = new DayTemplate();
+        ReflectionTestUtils.setField(pull1Template, "id", UUID.randomUUID());
+        WorkoutSession pull1Session = new WorkoutSession();
+        ReflectionTestUtils.setField(pull1Session, "id", UUID.randomUUID());
+        pull1Session.setUserId(userId);
+        pull1Session.setDayTemplate(pull1Template);
+        pull1Session.setCompletedAt(java.time.Instant.now().minusSeconds(86400));
+
+        SessionExercise pull1Se = new SessionExercise();
+        ReflectionTestUtils.setField(pull1Se, "id", UUID.randomUUID());
+        pull1Se.setSession(pull1Session);
+        pull1Se.setExercise(exercise);
+        pull1Se.setReps(8);
+        pull1Se.setRepsMax(12);
+
+        DayTemplate pull2Template = new DayTemplate();
+        ReflectionTestUtils.setField(pull2Template, "id", UUID.randomUUID());
+        WorkoutSession pull2Session = new WorkoutSession();
+        ReflectionTestUtils.setField(pull2Session, "id", UUID.randomUUID());
+        pull2Session.setUserId(userId);
+        pull2Session.setDayTemplate(pull2Template);
+        pull2Session.setCompletedAt(java.time.Instant.now().minusSeconds(86400 * 3L));
+
+        SessionExercise pull2Se = new SessionExercise();
+        ReflectionTestUtils.setField(pull2Se, "id", UUID.randomUUID());
+        pull2Se.setSession(pull2Session);
+        pull2Se.setExercise(exercise);
+        pull2Se.setReps(10);
+        pull2Se.setRepsMax(20);
+
+        WorkoutSet pull1Set = buildSet(pull1Session, pull1Se, 1, 11, 186.8);
+        WorkoutSet pull2Set = buildSet(pull2Session, pull2Se, 1, 19, 177.0);
+        // 177 x 22 exceeds maxReps (20), so it would be SUSPICIOUS against pull1Set (2054.8) but GOOD against pull2Set (3363.0)
+        WorkoutSet currentSet = buildSet(session, sessionExercise, 1, 22, 177.0);
+
+        when(sessionRepository.findByIdAndUserId(sessionId, userId)).thenReturn(Optional.of(session));
+        when(sessionExerciseRepository.findById(sessionExerciseId)).thenReturn(Optional.of(sessionExercise));
+        when(setRepository.save(any(WorkoutSet.class))).thenReturn(currentSet);
+        when(setRepository.findCompletedSetsForExerciseExcludingSession(exercise.getId(), userId, sessionId))
+            .thenReturn(java.util.List.of(pull1Set, pull2Set));
+        when(setRepository.findBySessionIdOrderByLoggedAtAsc(sessionId)).thenReturn(java.util.List.of(currentSet));
+
+        WorkoutSetResponse response = setService.logSet(
+            sessionId, userId, new WorkoutSetRequest(sessionExerciseId, 1, 22, null, BigDecimal.valueOf(177.0))
+        );
+        assertThat(response.performanceStatus()).isEqualTo("GOOD");
+    }
+
+    @Test
+    void logSet_ReturnsGood_WhenRepsProgressAcrossWideTargetRangeAtSameWeight_AndFlagsActualRepTypo() {
+        sessionExercise.setReps(10);
+        sessionExercise.setRepsMax(20);
+        sessionExercise.setAmrap(false);
+
+        WorkoutSession prevSession = new WorkoutSession();
+        ReflectionTestUtils.setField(prevSession, "id", UUID.randomUUID());
+        prevSession.setUserId(userId);
+        prevSession.setDayTemplate(session.getDayTemplate());
+        prevSession.setCompletedAt(java.time.Instant.now().minusSeconds(86400 * 7L));
+
+        SessionExercise prevSe = new SessionExercise();
+        ReflectionTestUtils.setField(prevSe, "id", UUID.randomUUID());
+        prevSe.setSession(prevSession);
+        prevSe.setExercise(exercise);
+        prevSe.setReps(10);
+        prevSe.setRepsMax(20);
+
+        WorkoutSet historicalSet = buildSet(prevSession, prevSe, 1, 11, 177.0);
+        WorkoutSet validProgressSet = buildSet(session, sessionExercise, 1, 19, 177.0);
+        WorkoutSet repTypoSet = buildSet(session, sessionExercise, 1, 35, 177.0);
+
+        when(sessionRepository.findByIdAndUserId(sessionId, userId)).thenReturn(Optional.of(session));
+        when(sessionExerciseRepository.findById(sessionExerciseId)).thenReturn(Optional.of(sessionExercise));
+        when(setRepository.findCompletedSetsForExerciseExcludingSession(exercise.getId(), userId, sessionId))
+            .thenReturn(java.util.List.of(historicalSet));
+
+        when(setRepository.save(any(WorkoutSet.class))).thenReturn(validProgressSet);
+        when(setRepository.findBySessionIdOrderByLoggedAtAsc(sessionId)).thenReturn(java.util.List.of(validProgressSet));
+
+        WorkoutSetResponse validResponse = setService.logSet(
+            sessionId, userId, new WorkoutSetRequest(sessionExerciseId, 1, 19, null, BigDecimal.valueOf(177.0))
+        );
+        assertThat(validResponse.performanceStatus()).isEqualTo("GOOD");
+
+        when(setRepository.save(any(WorkoutSet.class))).thenReturn(repTypoSet);
+        when(setRepository.findBySessionIdOrderByLoggedAtAsc(sessionId)).thenReturn(java.util.List.of(repTypoSet));
+
+        WorkoutSetResponse typoResponse = setService.logSet(
+            sessionId, userId, new WorkoutSetRequest(sessionExerciseId, 1, 35, null, BigDecimal.valueOf(177.0))
+        );
+        assertThat(typoResponse.performanceStatus()).isEqualTo("SUSPICIOUS");
+        assertThat(typoResponse.isNewPr()).isFalse();
+    }
+
+    @Test
+    void logSet_UnilateralWithNullRightReps_TreatsRightSideEqualToLeft_AndFlagsOneSidedTypo() {
+        exercise.setUnilateral(true);
+        sessionExercise.setReps(10);
+        sessionExercise.setRepsMax(20);
+        sessionExercise.setAmrap(false);
+
+        WorkoutSet set1 = buildSet(session, sessionExercise, 1, 19, 20.0);
+        set1.setRepsCompletedRight(19);
+
+        WorkoutSet set2NullRight = buildSet(session, sessionExercise, 2, 19, 20.0);
+        set2NullRight.setRepsCompletedRight(null);
+
+        WorkoutSet set2TypoRight = buildSet(session, sessionExercise, 2, 19, 20.0);
+        set2TypoRight.setRepsCompletedRight(190);
+
+        when(sessionRepository.findByIdAndUserId(sessionId, userId)).thenReturn(Optional.of(session));
+        when(sessionExerciseRepository.findById(sessionExerciseId)).thenReturn(Optional.of(sessionExercise));
+
+        when(setRepository.save(any(WorkoutSet.class))).thenReturn(set2NullRight);
+        when(setRepository.findBySessionIdOrderByLoggedAtAsc(sessionId))
+            .thenReturn(java.util.List.of(set1, set2NullRight));
+
+        WorkoutSetResponse nullRightResponse = setService.logSet(
+            sessionId, userId, new WorkoutSetRequest(sessionExerciseId, 2, 19, null, BigDecimal.valueOf(20.0))
+        );
+        assertThat(nullRightResponse.performanceStatus()).isEqualTo("GOOD");
+
+        when(setRepository.save(any(WorkoutSet.class))).thenReturn(set2TypoRight);
+        when(setRepository.findBySessionIdOrderByLoggedAtAsc(sessionId))
+            .thenReturn(java.util.List.of(set1, set2TypoRight));
+
+        WorkoutSetResponse typoRightResponse = setService.logSet(
+            sessionId, userId, new WorkoutSetRequest(sessionExerciseId, 2, 19, 190, BigDecimal.valueOf(20.0))
+        );
+        assertThat(typoRightResponse.performanceStatus()).isEqualTo("SUSPICIOUS");
+        assertThat(typoRightResponse.isNewPr()).isFalse();
+    }
 }
