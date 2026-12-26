@@ -154,8 +154,18 @@ public class WorkoutSetService {
         boolean hasPositiveWeight
     ) {}
 
+    private boolean isUnilateralSet(WorkoutSet s) {
+        return s.getSessionExercise() != null
+            && s.getSessionExercise().getExercise() != null
+            && s.getSessionExercise().getExercise().isUnilateral();
+    }
+
     private int getTotalReps(WorkoutSet s) {
         if (s.getRepsCompleted() == null) return 0;
+        if (isUnilateralSet(s)) {
+            int rightReps = s.getRepsCompletedRight() != null ? s.getRepsCompletedRight() : s.getRepsCompleted();
+            return s.getRepsCompleted() + rightReps;
+        }
         return s.getRepsCompleted() + (s.getRepsCompletedRight() != null ? s.getRepsCompletedRight() : 0);
     }
 
@@ -206,6 +216,65 @@ public class WorkoutSetService {
         return normalSets.isEmpty() ? sets : normalSets;
     }
 
+    private Optional<HistoricalReference> extractHistoricalReference(
+            List<WorkoutSet> sessionSets,
+            int minReps,
+            int maxReps,
+            boolean isAmrap,
+            boolean isUnilateral) {
+        List<WorkoutSet> compatible = new ArrayList<>();
+        for (WorkoutSet hs : sessionSets) {
+            if (hs.getRepsCompleted() == null) continue;
+            if (isAmrap) {
+                compatible.add(hs);
+            } else {
+                int effectiveReps = (isUnilateral && hs.getRepsCompletedRight() != null)
+                    ? Math.min(hs.getRepsCompleted(), hs.getRepsCompletedRight())
+                    : hs.getRepsCompleted();
+                if (effectiveReps >= minReps - 1 && effectiveReps <= maxReps + 5) {
+                    compatible.add(hs);
+                }
+            }
+        }
+        if (compatible.isEmpty()) {
+            return Optional.empty();
+        }
+        List<WorkoutSet> cleaned = filterUpwardSpikes(compatible);
+        double maxPerf = 0;
+        double maxWeight = 0;
+        double maxRepsVal = 0;
+        for (WorkoutSet hs : cleaned) {
+            maxPerf = Math.max(maxPerf, getSetPerf(hs));
+            maxWeight = Math.max(maxWeight, getSetWeight(hs));
+            maxRepsVal = Math.max(maxRepsVal, getTotalReps(hs));
+        }
+        if (maxPerf > 0 || maxRepsVal > 0) {
+            return Optional.of(new HistoricalReference(maxPerf, maxWeight, maxRepsVal));
+        }
+        return Optional.empty();
+    }
+
+    private boolean hasMatchingProgrammedRepTarget(
+            List<WorkoutSet> sessionSets,
+            int minReps,
+            int maxReps,
+            boolean isAmrap) {
+        if (sessionSets.isEmpty()) return false;
+        SessionExercise hse = sessionSets.get(0).getSessionExercise();
+        if (hse == null || hse.isAmrap() != isAmrap) {
+            return false;
+        }
+        if (isAmrap) {
+            return true;
+        }
+        if (hse.getReps() == null) {
+            return false;
+        }
+        int hMin = hse.getReps();
+        int hMax = hse.getRepsMax() != null ? hse.getRepsMax() : hMin;
+        return hMin == minReps && hMax == maxReps;
+    }
+
     private Optional<HistoricalReference> findHistoricalReference(SessionExercise se, UUID userId, UUID sessionId) {
         if (se == null || se.getExercise() == null || se.getExercise().getId() == null || userId == null || sessionId == null) {
             return Optional.empty();
@@ -218,6 +287,9 @@ public class WorkoutSetService {
             return Optional.empty();
         }
 
+        UUID currentDayTemplateId = (se.getSession() != null && se.getSession().getDayTemplate() != null)
+            ? se.getSession().getDayTemplate().getId()
+            : null;
         int minReps = se.getReps() != null ? se.getReps() : 10;
         int maxReps = se.getRepsMax() != null ? se.getRepsMax() : minReps;
         boolean isAmrap = se.isAmrap();
@@ -230,34 +302,41 @@ public class WorkoutSetService {
             }
         }
 
-        for (List<WorkoutSet> sessionSets : bySession.values()) {
-            List<WorkoutSet> compatible = new ArrayList<>();
-            for (WorkoutSet hs : sessionSets) {
-                if (hs.getRepsCompleted() == null) continue;
-                if (isAmrap) {
-                    compatible.add(hs);
-                } else {
-                    int effectiveReps = (isUnilateral && hs.getRepsCompletedRight() != null)
-                        ? Math.min(hs.getRepsCompleted(), hs.getRepsCompletedRight())
-                        : hs.getRepsCompleted();
-                    if (effectiveReps >= minReps - 1 && effectiveReps <= maxReps + 5) {
-                        compatible.add(hs);
+        // Priority 1: Same day template and compatible rep range
+        if (currentDayTemplateId != null) {
+            for (List<WorkoutSet> sessionSets : bySession.values()) {
+                WorkoutSession hsSession = sessionSets.get(0).getSession();
+                if (hsSession.getDayTemplate() != null
+                        && currentDayTemplateId.equals(hsSession.getDayTemplate().getId())) {
+                    Optional<HistoricalReference> ref = extractHistoricalReference(
+                        sessionSets, minReps, maxReps, isAmrap, isUnilateral
+                    );
+                    if (ref.isPresent()) {
+                        return ref;
                     }
                 }
             }
-            if (!compatible.isEmpty()) {
-                List<WorkoutSet> cleaned = filterUpwardSpikes(compatible);
-                double maxPerf = 0;
-                double maxWeight = 0;
-                double maxRepsVal = 0;
-                for (WorkoutSet hs : cleaned) {
-                    maxPerf = Math.max(maxPerf, getSetPerf(hs));
-                    maxWeight = Math.max(maxWeight, getSetWeight(hs));
-                    maxRepsVal = Math.max(maxRepsVal, getTotalReps(hs));
+        }
+
+        // Priority 2: Other day template with matching programmed rep target
+        for (List<WorkoutSet> sessionSets : bySession.values()) {
+            if (hasMatchingProgrammedRepTarget(sessionSets, minReps, maxReps, isAmrap)) {
+                Optional<HistoricalReference> ref = extractHistoricalReference(
+                    sessionSets, minReps, maxReps, isAmrap, isUnilateral
+                );
+                if (ref.isPresent()) {
+                    return ref;
                 }
-                if (maxPerf > 0 || maxRepsVal > 0) {
-                    return Optional.of(new HistoricalReference(maxPerf, maxWeight, maxRepsVal));
-                }
+            }
+        }
+
+        // Priority 3: Fallback to most recent session with compatible logged reps
+        for (List<WorkoutSet> sessionSets : bySession.values()) {
+            Optional<HistoricalReference> ref = extractHistoricalReference(
+                sessionSets, minReps, maxReps, isAmrap, isUnilateral
+            );
+            if (ref.isPresent()) {
+                return ref;
             }
         }
 
@@ -270,19 +349,47 @@ public class WorkoutSetService {
         return ratio < (OUTLIER_LOW_RATIO - EPSILON) || ratio > (OUTLIER_HIGH_RATIO + EPSILON);
     }
 
+    private boolean isWithinProgrammedRepRange(WorkoutSet s) {
+        SessionExercise se = s.getSessionExercise();
+        if (se == null || se.isAmrap() || se.getReps() == null || s.getRepsCompleted() == null) {
+            return false;
+        }
+        int minReps = se.getReps();
+        int maxReps = se.getRepsMax() != null ? se.getRepsMax() : minReps;
+        int minSide = s.getRepsCompleted();
+        int maxSide = s.getRepsCompleted();
+        if (isUnilateralSet(s) && s.getRepsCompletedRight() != null) {
+            minSide = Math.min(s.getRepsCompleted(), s.getRepsCompletedRight());
+            maxSide = Math.max(s.getRepsCompleted(), s.getRepsCompletedRight());
+        }
+        return minSide >= minReps && maxSide <= maxReps;
+    }
+
     private boolean isSetOutlier(WorkoutSet s, double refPerf, double refWeight, double refReps, boolean hasPositiveWeight) {
         if (s.getRepsCompleted() == null) return false;
         if (hasPositiveWeight && refPerf > 0) {
-            if (isOutlierRatio(getSetPerf(s), refPerf)) {
+            double weight = getSetWeight(s);
+            if (refWeight > 0 && isOutlierRatio(weight, refWeight)) {
                 return true;
             }
-            if (refWeight > 0 && isOutlierRatio(getSetWeight(s), refWeight)) {
-                return true;
+            double perf = getSetPerf(s);
+            if (isOutlierRatio(perf, refPerf)) {
+                boolean upwardWithinTarget = perf > refPerf
+                    && refWeight > 0
+                    && weight <= refWeight * 1.15 + EPSILON
+                    && isWithinProgrammedRepRange(s);
+                if (!upwardWithinTarget) {
+                    return true;
+                }
             }
             return false;
         }
         if (refReps > 0) {
-            return isOutlierRatio(getTotalReps(s), refReps);
+            double totalReps = getTotalReps(s);
+            if (isOutlierRatio(totalReps, refReps)) {
+                boolean upwardWithinTarget = totalReps > refReps && isWithinProgrammedRepRange(s);
+                return !upwardWithinTarget;
+            }
         }
         return false;
     }
